@@ -107,8 +107,11 @@ namespace Inkwave.World
         static readonly HashSet<string> ANIMATED = new HashSet<string> { "Sailboats", "Buoys", "Gulls", "props:blink" };   // (+ the blinking lamps: StageBlink)
 
         /** build the dressing under the three-space root; the returned root owns every object + material it made */
+        static List<Mesh> built;   // the meshes the current load() builds (handed to its StageOwner)
+
         public static GameObject load(StageJ s)
         {
+            built = new List<Mesh>();
             var root = ThreeSpace.create("stage:" + s.id);
             var mats = new StageMaterials(s);
             var decor = root.AddComponent<StageDecor>();
@@ -167,7 +170,9 @@ namespace Inkwave.World
                     tris += raw.ic / 3;
                 }
             }
-            root.AddComponent<StageOwner>().materials = mats;
+            var owner = root.AddComponent<StageOwner>();
+            owner.materials = mats;
+            owner.meshes = built; built = null;
             if (s.anim != null) root.AddComponent<StageAnimator>().init(s.anim);
             Debug.Log($"[Inkwave] stage dressing {s.id}/{s.time}: {objs} objects, {tris} tris, {mats.count} materials");
             return root;
@@ -252,6 +257,7 @@ namespace Inkwave.World
             int ic = g.idx.Length;
             bool wide = g.vc > 65535;
             var m = new Mesh { name = name, indexFormat = wide ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            built?.Add(m);   // (the stage root owns it: StageOwner destroys it with the dressing)
             m.SetVertexBufferParams(g.vc, g.layout);
             m.SetVertexBufferData(g.vd, g.vOfs, 0, g.vc * g.stride, 0, QUIET);
             if (wide) { m.SetIndexBufferParams(ic, IndexFormat.UInt32); m.SetIndexBufferData(g.idx, 0, 0, ic, QUIET); }
@@ -371,6 +377,12 @@ namespace Inkwave.World
     public class StageOwner : MonoBehaviour
     {
         public StageMaterials materials;
-        void OnDestroy() => materials?.dispose();
+        public List<Mesh> meshes;   // every mesh StageLoader built for this stage (a Mesh outlives its GameObject otherwise)
+        void OnDestroy()
+        {
+            materials?.dispose();
+            if (meshes != null) foreach (var m in meshes) if (m != null) { if (Application.isPlaying) Destroy(m); else DestroyImmediate(m); }
+            meshes = null;
+        }
     }
 }

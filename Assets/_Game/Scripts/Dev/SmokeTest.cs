@@ -6,6 +6,7 @@
 //   -smoketest-sub ID      the local player's sub (default: the weapon's own)
 //   -smoketest-map ID      the stage (default tidewater; any baked layout: Resources/Stages/<id>/layout.json)
 //   -smoketest-bloom off   skip the bloom pass on a tier that has it (A/B frame-rate runs)
+//   -smoketest-rotate N    N stage switches (teardown + rebuild, Config.MAPS order, day / dusk flipping) before the match
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
 using System.Collections;
 using System.IO;
@@ -66,6 +67,19 @@ namespace Inkwave.Dev
             yield return new WaitForSecondsRealtime(1.0f);
             Time.timeScale = ts;
             yield return Shot("01_intro");
+            // -smoketest-rotate N: N stage switches first (the temporary rotation: teardown + rebuild of the next stage /
+            // time), a moment of play and a frame of each; the measured match then runs on the last one
+            int rot = int.TryParse(Arg("-smoketest-rotate"), out var rn) ? rn : 0;
+            if (rot > 0) GameMain.rotateInAutopilot = true;
+            for (int r = 1; r <= rot; r++)
+            {
+                GameMain.instance.startMatch();
+                while (G.match == null || G.match.state != "playing") yield return null;
+                yield return new WaitForSecondsRealtime(1.5f / ts);
+                long mem = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() >> 20, gfx = UnityEngine.Profiling.Profiler.GetAllocatedMemoryForGraphicsDriver() >> 20;
+                Log($"rotate {r}: {GameMain.startMap}/{GameMain.stageTime}, memory {mem} MB, graphics {gfx} MB");
+                yield return Shot($"rot_{r:00}_{GameMain.startMap}_{GameMain.stageTime}");
+            }
             var m = G.match;
             if (m == null) { Log("FAIL: no match"); Finish(2); yield break; }
             Inkwave.Ctx.on("splatted", e => Log($"splat: {(e.attacker as Actor)?.name ?? "-"} -> {(e.victim as Actor)?.name} ({e.cause}) t={m.duration - m.time:0.0}"));

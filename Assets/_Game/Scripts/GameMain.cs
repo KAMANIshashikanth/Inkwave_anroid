@@ -27,6 +27,7 @@ namespace Inkwave
         public static float matchSeconds;
         public static string startWeapon;   // the local player's main weapon (smoke tests: -smoketest-weapon)
         public static string startSub;      // … and sub (-smoketest-sub; default: the weapon's own)
+        public static bool rotateInAutopilot;   // -smoketest-rotate: smoke runs exercise the stage rotation (teardown + rebuild)
         public static bool noBloom;         // -smoketest-bloom off: the tier keeps its bloom setting but the pass is skipped (A/B frame-rate runs)
         public static bool randomRoster;    // -smoketest-roster random: every bot gets a random weapon / sub / special
         public static int rosterSeed;       // the roster's RNG seed (logged in summary.txt so a run can be replayed)
@@ -177,17 +178,45 @@ namespace Inkwave
             foreach (var a in G.actors) a.character.setColor(G.teamColors[a.team]);
         }
 
+        // everything buildStage made for the current stage (main.js rebuilds the world when a match picks another stage)
+        void teardownStage()
+        {
+            G.match?.dispose(); G.match = null;
+            G.projectiles?.clear(); G.subs?.dispose(); G.specials?.clear();
+            levelView?.dispose(); levelView = null;
+            G.paint?.dispose(); G.paint = null;
+            if (stageDressing != null) Destroy(stageDressing);
+            stageDressing = null;
+            StageEnvironment.dispose();
+            StartCoroutine(unloadSoon());
+        }
+
+        // the old stage's Resources (textures, geometry / cube bytes) go once nothing points at them any more: a frame
+        // later, when the Destroy calls above have run
+        System.Collections.IEnumerator unloadSoon()
+        {
+            yield return null;
+            yield return Resources.UnloadUnusedAssets();
+            System.GC.Collect();
+        }
+
         // ------------------------------------------------------------------ match
         int matchN;
 
         public void startMatch()
         {
-            // TEMPORARY (until the menus, Task 14): every new match alternates day and dusk so both are playable
-            if (matchN++ > 0 && !autopilot && StageLoader.describe(G.level.layout.id, stageTime == "day" ? "dusk" : "day") != null)
+            // TEMPORARY (until the menus, Task 14; Task 9 step 1): every new match moves on to the next stage in Config.MAPS
+            // order and flips the time of day, so the 7 stages × day / dusk all come round within 14 matches on the phone
+            if (matchN++ > 0 && (!autopilot || rotateInAutopilot))
             {
-                stageTime = stageTime == "day" ? "dusk" : "day";
-                if (stageDressing != null) Destroy(stageDressing);
-                buildEnvironment(G.level.layout.id);
+                int i = System.Array.FindIndex(Config.MAPS, d => d.id == startMap);
+                string next = Config.MAPS[(i + 1) % Config.MAPS.Length].id, time = stageTime == "day" ? "dusk" : "day";
+                if (LayoutData.load(next) != null && StageLoader.describe(next, time) != null)
+                {
+                    startMap = next; stageTime = time;
+                    teardownStage();
+                    buildStage();
+                }
             }
             G.match?.dispose();
             G.paint.clear();

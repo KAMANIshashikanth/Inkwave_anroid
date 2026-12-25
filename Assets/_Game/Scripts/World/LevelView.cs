@@ -118,10 +118,14 @@ namespace Inkwave.World
 
         public void dispose()
         {
+            // the meshes and the baked AO are this view's own (a Mesh / Texture outlives its GameObject otherwise)
+            if (go != null && go.TryGetComponent<MeshFilter>(out var mf)) Ctx.destroy(mf.sharedMesh);
+            if (grateGo != null && grateGo.TryGetComponent<MeshFilter>(out var gf)) Ctx.destroy(gf.sharedMesh);
             Ctx.destroy(go);
             Ctx.destroy(mat);
             if (grateGo != null) Ctx.destroy(grateGo);
             if (grateMat != null) Ctx.destroy(grateMat);
+            if (lightmap != null) Ctx.destroy(lightmap);
         }
     }
 }
