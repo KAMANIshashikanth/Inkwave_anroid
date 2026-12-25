@@ -4,7 +4,8 @@
 //   node Tools/bake/browser.mjs <page> [query]          runs Tools/bake/pages/<page>.html?<query> until the page sets
 //                                                       window.__bakeDone (window.__bakeError → exit 1)
 //   node Tools/bake/browser.mjs --url <served path> --shot <png> [--wait <s>] [--size 1280x720] [--eval <js> [--settle <s>]]
-//                                                       a reference screenshot of any served page
+//                                                       a reference screenshot of any served page; an --eval that
+//                                                       resolves to { name: PNG data URL } writes <png>_<name>.png each
 //
 // A static server on 127.0.0.1 is rooted at the project folder (/reference/inkwave/…, /Tools/bake/pages/…). Pages save
 // their output through it (page side: Tools/bake/pages/save.js):
@@ -138,6 +139,18 @@ if (shotMode) {
     const { result, exceptionDetails } = await send('Runtime.evaluate', { expression: opt('--eval'), returnByValue: true, awaitPromise: true });
     if (exceptionDetails) console.error('[eval]', exceptionDetails.exception?.description || exceptionDetails.text);
     else if (typeof result?.value === 'string' && result.value.startsWith('data:image/png;base64,')) data = result.value.slice(22);
+    else if (result?.value && typeof result.value === 'object') {
+      // several shots in one page load ({ name: PNG data URL }, e.g. Tools/bake/webshots.mjs): <shot>_<name>.png each
+      fs.mkdirSync(path.dirname(shot), { recursive: true });
+      for (const [name, url] of Object.entries(result.value)) {
+        if (typeof url !== 'string' || !url.startsWith('data:image/png;base64,')) { console.error('[eval] no image for', name, url); continue; }
+        const p = shot.replace(/\.png$/i, '') + '_' + name + '.png';
+        fs.writeFileSync(p, Buffer.from(url.slice(22), 'base64'));
+        console.log('shot', path.relative(ROOT, p));
+      }
+      finish(0);
+      await new Promise(() => {});   // (finish exits the process)
+    }
     else if (result && result.value !== undefined) console.log('[eval]', result.value);
     if (!data) await sleep(+opt('--settle', 1.5) * 1000);
   }

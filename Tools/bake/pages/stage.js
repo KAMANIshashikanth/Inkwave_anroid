@@ -53,7 +53,9 @@ function iws(g) {
   const idx = g.index ? g.index.array : Uint32Array.from({ length: n }, (_, i) => i);
   const ch = [{ va: VA.Position, fmt: F32, dim: 3, a: A.position }];
   if (A.normal) ch.push({ va: VA.Normal, fmt: F16, dim: 4, a: A.normal });
-  if (A.color) ch.push({ va: VA.Color, fmt: UN8, dim: 4, a: A.color });
+  // colours: 8-bit unless a component goes past 1 — props.js 'glow' pieces multiply their vertex colour (up to ×6) so lamps
+  // and lit signs pass the bloom threshold; those meshes keep half floats or the glow is clipped to white
+  if (A.color) ch.push({ va: VA.Color, fmt: !A.color.normalized && Array.prototype.some.call(A.color.array, (v) => v > 1) ? F16 : UN8, dim: 4, a: A.color });
   if (A.uv) ch.push({ va: VA.TexCoord0, fmt: F32, dim: 2, a: A.uv });
   const extra = [];
   let tc = 5;
@@ -242,6 +244,8 @@ try {
       rec.instN = o.count; rec.inst = [];   // world matrices, 16 floats each (three column-major)
       for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, M); W.multiplyMatrices(o.matrixWorld, M); rec.inst.push(...W.toArray().map(num)); }
       if (o.instanceColor) rec.instanceColors = Array.from(o.instanceColor.array, num);
+      // props.js blinking lamps (update(): colour × (lo + (hi − lo) × on) per instance): r, g, b (linear), rate, phase, lo, hi
+      if (o.userData?.blink) rec.blink = o.userData.recs.flatMap((r) => [r.color.r, r.color.g, r.color.b, r.rate, r.phase, r.lo, r.hi].map(num));
       tris += n * o.count;
     } else tris += n;
     if (o.customDepthMaterial) rec.depthMat = await matRef(o.customDepthMaterial);

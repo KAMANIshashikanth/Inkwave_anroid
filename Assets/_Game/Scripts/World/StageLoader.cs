@@ -56,7 +56,7 @@ namespace Inkwave.World
             public string name, path, geo;
             public AttrJ[] attrs;
             public int[] mat, groups;
-            public float[] pos, rot, scale, inst, instanceColors;
+            public float[] pos, rot, scale, inst, instanceColors, blink;   // blink: props.js lamps, 7 floats each (StageBlink)
             public int instN, renderOrder;
             public bool visible, castShadow, receiveShadow;
         }
@@ -100,7 +100,7 @@ namespace Inkwave.World
         // drawn instanced by StageDecor (cloth wave + team colours)
         static readonly HashSet<string> CLOTH = new HashSet<string> { "props:flags", "props:banners", "flags:cloth" };
         // animated in StageEnvironment (environment.js _animate): kept one object per instance
-        static readonly HashSet<string> ANIMATED = new HashSet<string> { "Sailboats", "Buoys", "Gulls" };
+        static readonly HashSet<string> ANIMATED = new HashSet<string> { "Sailboats", "Buoys", "Gulls", "props:blink" };   // (+ the blinking lamps: StageBlink)
 
         /** build the dressing under the three-space root; the returned root owns every object + material it made */
         public static GameObject load(StageJ s)
@@ -148,6 +148,7 @@ namespace Inkwave.World
                             go.GetComponent<MeshRenderer>().SetPropertyBlock(mpb);
                         }
                     }
+                    if (o.blink != null && o.blink.Length >= o.instN * 7) grp.AddComponent<StageBlink>().init(o.blink, grp.GetComponentsInChildren<MeshRenderer>());
                     tris += raw.ic / 3 * o.instN; objs += o.instN;
                 }
                 else
@@ -188,7 +189,7 @@ namespace Inkwave.World
         class Raw
         {
             public int vc, ic, stride, posOfs = -1, nrmOfs = -1, colOfs = -1;
-            public bool wide;
+            public bool wide, colHalf;   // colHalf: colours stored as half floats (HDR glow pieces), else UNorm8
             public VertexAttributeDescriptor[] layout;
             public byte[] data; public int vOfs, iOfs;
         }
@@ -211,7 +212,7 @@ namespace Inkwave.World
                 r.layout[k] = new VertexAttributeDescriptor(va, fmt, dim);
                 if (va == VertexAttribute.Position) r.posOfs = ofs;
                 if (va == VertexAttribute.Normal) r.nrmOfs = ofs;
-                if (va == VertexAttribute.Color) r.colOfs = ofs;
+                if (va == VertexAttribute.Color) { r.colOfs = ofs; r.colHalf = fmt == VertexAttributeFormat.Float16; }
                 ofs += dim * (fmt == VertexAttributeFormat.Float32 ? 4 : fmt == VertexAttributeFormat.Float16 ? 2 : 1);
             }
             r.vOfs = 24 + na * 4;
@@ -334,9 +335,16 @@ namespace Inkwave.World
                     if (r.colOfs >= 0 && ic3 != Color.white)
                     {
                         int c = b + r.colOfs;
-                        vd[c] = (byte)Mathf.Clamp(Mathf.RoundToInt(vd[c] * ic3.r), 0, 255);
-                        vd[c + 1] = (byte)Mathf.Clamp(Mathf.RoundToInt(vd[c + 1] * ic3.g), 0, 255);
-                        vd[c + 2] = (byte)Mathf.Clamp(Mathf.RoundToInt(vd[c + 2] * ic3.b), 0, 255);
+                        if (r.colHalf)
+                        {
+                            putH(vd, c, getH(vd, c) * ic3.r); putH(vd, c + 2, getH(vd, c + 2) * ic3.g); putH(vd, c + 4, getH(vd, c + 4) * ic3.b);
+                        }
+                        else
+                        {
+                            vd[c] = (byte)Mathf.Clamp(Mathf.RoundToInt(vd[c] * ic3.r), 0, 255);
+                            vd[c + 1] = (byte)Mathf.Clamp(Mathf.RoundToInt(vd[c + 1] * ic3.g), 0, 255);
+                            vd[c + 2] = (byte)Mathf.Clamp(Mathf.RoundToInt(vd[c + 2] * ic3.b), 0, 255);
+                        }
                     }
                 }
                 for (int k = 0; k < src.Length; k++) idx[i * src.Length + k] = src[k] + i * r.vc;

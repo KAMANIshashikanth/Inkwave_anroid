@@ -7,8 +7,8 @@ namespace Inkwave.World
 {
     public class LevelView
     {
-        public readonly GameObject go;
-        public readonly Material mat;
+        public readonly GameObject go, grateGo;
+        public readonly Material mat, grateMat;
         readonly Vector4[] ripU = new Vector4[PaintSystem.RIP_N];
 
         public readonly Texture2D lightmap;
@@ -32,6 +32,28 @@ namespace Inkwave.World
             mr.sharedMaterial = mat;
             mr.shadowCastingMode = ShadowCastingMode.On;
             mr.receiveShadows = true;
+            // grates (main.js): the same surface shader with the holes cut out (GRATE), double-sided, no ink; they cast no
+            // shadow (the mesh is too fine for the shadow map) and stay out of the depth prepass (a solid prepass would hide
+            // what shows through the holes)
+            int levelTris = level.renderTris;   // (buildGeometry records the tris it built: keep the level's)
+            var gm = level.buildGeometry(paint.size, b => b.grate);
+            level.renderTris = levelTris;
+            if (gm.GetIndexCount(0) > 0)
+            {
+                gm.RecalculateBounds();
+                grateMat = new Material(mat) { name = "inkwave-level-grate" };
+                grateMat.EnableKeyword("GRATE");
+                grateMat.SetFloat("_Cull", (float)CullMode.Off);
+                grateMat.SetShaderPassEnabled("DepthOnly", false);
+                grateMat.SetShaderPassEnabled("ShadowCaster", false);
+                grateGo = ThreeSpace.create("level-grate");
+                grateGo.AddComponent<MeshFilter>().sharedMesh = gm;
+                var gr = grateGo.AddComponent<MeshRenderer>();
+                gr.sharedMaterial = grateMat;
+                gr.shadowCastingMode = ShadowCastingMode.Off;
+                gr.receiveShadows = true;
+            }
+            else Ctx.destroy(gm);
         }
 
         // team ink colours for every ink-reading shader (sRGB in, linear out)
@@ -74,6 +96,8 @@ namespace Inkwave.World
         {
             Ctx.destroy(go);
             Ctx.destroy(mat);
+            if (grateGo != null) Ctx.destroy(grateGo);
+            if (grateMat != null) Ctx.destroy(grateMat);
         }
     }
 }
