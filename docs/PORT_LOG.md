@@ -227,3 +227,15 @@
 - BUG found by the new rotation smoke and fixed: GPU memory grew ~40 MB per stage switch (379 → 883 MB after 12) — a `Mesh` / `Texture2D` outlives its GameObject. `StageOwner` now destroys every mesh `StageLoader` built (they were never freed), `LevelView.dispose` frees the level / grate meshes and the baked AO texture.
 - Smoke: `-smoketest-rotate N` (`smoke.ps1 -Rotate N`) runs N stage switches (a moment of play + a frame each, memory logged) before the measured match. `t9-rotate` (`-Rotate 14 -Seconds 60`) PASS: graphics memory flat at 323–346 MB across all 14 stage / time combinations (was climbing to 883 MB), managed memory 158 → 175 MB (+1 MB per switch), errors 0, the final match on tidewater/day fps avg 49.2. Frames `Builds/Smoke/t9-rotate/rot_*.png` show each stage correct after the switch.
 - Commit: the `feat(game): rotate stages between matches` commit.
+
+## Task 9 (step 2): APK size budget – 2026-12-26 (Claude)
+- First Android build with all 7 stages: 180.2 MB (`Builds/build_android.log` report: textures 210 MB + "other assets" (the stage `.bytes`) 386 MB before compression; texlib 512 set 49 MB, 12 AO lightmaps 64 MB, 28 sky / env cubes 84 MB of RGBA half).
+- Changes (`Editor/GameBuilds.cs`, `World/StageEnvironment.cs`, `Tools/bake/pages/stage.js`, new `Tools/bake/cubes-rgbe.mjs`):
+  - Android builds park the desktop-only texlib 512 set outside Resources (`Assets/_Game/DesktopOnly/`, moved back in a `finally`); `Texlib.bind` picks 256 on touch and falls back to it.
+  - The AO lightmaps get an Android override: EAC R11 (half of the automatic R8; `.meta` files changed).
+  - Sky / env cubes are stored as Radiance RGBE (4 bytes a texel instead of 8): the exporter writes RGBE, `StageEnvironment.loadCube` decodes it to RGBA half by length (far cubes keep half: their alpha is coverage). The 28 existing cubes were converted in place by `cubes-rgbe.mjs` (42 MB saved, max relative error 0.39 %); a Tidewater dusk capture differs from the half-float one by 1.2 / 255 on average (`Builds/Captures/rgbe-check/` vs `r3-tidewater-dusk/`, the rest is animation).
+  - Gradle packages incrementally into the previous APK and leaves the space of replaced files as holes (19.8 MiB found by walking the zip's central directory: entries 136.1 MiB, file 156.1 MiB). Android builds now delete the intermediate and the old APK first.
+  - Tried and reverted: `BuildOptions.CompressWithLz4HC` → 309 MB (Unity's LZ4HC chunks pack the stage bytes far worse than the APK's per-file deflate, which shrinks geometry 5–6×).
+- Result: `Builds/Android/ColorSplash.apk` **142 913 588 bytes (136 MiB), under the 150 MB budget**. Phone not connected: texture memory on the device and the phone gate wait for the user.
+- Smoke after the RGBE change (laptop on battery): `t9-tide` PASS fps avg 41.0, `t9-halyard-dusk` PASS 43.1, errors 0, no "bad sky cube".
+- Commit: the `build(android): fit the APK under 150 MB` commit.

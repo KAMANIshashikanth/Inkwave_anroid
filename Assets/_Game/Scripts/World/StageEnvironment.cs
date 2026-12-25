@@ -144,6 +144,9 @@ namespace Inkwave.World
             var b = ta.bytes;
             Resources.UnloadAsset(ta);
             int face = n * n * 4;
+            // sky / env cubes are stored RGBE (shared exponent, 4 bytes a texel: half the APK space of RGBA half); decode
+            // them to RGBA half here (alpha 1). Far cubes keep RGBA half (their alpha is coverage).
+            if (b.Length == face * 6) b = rgbeToHalf(b);
             if (b.Length != face * 2 * 6) { Debug.LogWarning($"[inkwave] bad sky cube {path}"); return null; }
             var src = new ushort[face * 6];
             System.Buffer.BlockCopy(b, 0, src, 0, b.Length);
@@ -175,6 +178,26 @@ namespace Inkwave.World
             return cube;
         }
         static byte[] lastData; static int lastN;
+
+        // Radiance RGBE → RGBA half (Tools/bake/pages/stage.js toRGBE): value = (mantissa + 0.5) × 2^(E − 136), E = 0 → black
+        static byte[] rgbeToHalf(byte[] b)
+        {
+            int n = b.Length / 4;
+            var o = new byte[n * 8];
+            ushort one = Mathf.FloatToHalf(1f);
+            for (int i = 0; i < n; i++)
+            {
+                int e = b[i * 4 + 3];
+                float f = e == 0 ? 0f : Mathf.Pow(2f, e - 136);
+                for (int c = 0; c < 3; c++)
+                {
+                    ushort h = e == 0 ? (ushort)0 : Mathf.FloatToHalf((b[i * 4 + c] + 0.5f) * f);
+                    o[i * 8 + c * 2] = (byte)h; o[i * 8 + c * 2 + 1] = (byte)(h >> 8);
+                }
+                o[i * 8 + 6] = (byte)one; o[i * 8 + 7] = (byte)(one >> 8);
+            }
+            return o;
+        }
 
         // ---- ambient probe = three's diffuse irradiance / π: hemisphere light + the env cube × envK (see the header)
         static SphericalHarmonicsL2 ambientSH(Cubemap envCube, int n, float envK, StageLoader.LightJ hemi)

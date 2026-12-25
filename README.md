@@ -64,7 +64,7 @@ Current status, the end-to-end list of finished tasks and everything that remain
 | M1 | Playable core on Tidewater Plaza: level, physics, player, camera, ink, squid, Spritzer + bomb, bots, Turf War, HUD | done; phone test passed ("no lag") |
 | M2 | Procedural squidkid (rig + animation) | done for now: model, rig, full animation, weapon models; phone test passed. Faithful material port (cloth graphics, lid/mouth rig, parallax iris) deferred to polish |
 | M3 | All 12 weapons, 15 subs, 19 specials | done: all 12 mains, 15 subs and 19 specials (smoke PASS each); phone gate passed (19/19 specials on the device) |
-| M4 | All 7 stages, props, environment, textures | in progress: Tidewater fully dressed from the web build (props, decor, murals, sea, sky + clouds, scenery haze + night lights, animation, cloth, spawn pads, bloom, wet-ink coat, grade + tone map) and kelpline dressed, day and dusk; all 7 stage layouts baked from the JS (hashes match the web). Left: saltpan, lockgate, terraces, crossmarket, halyard; phone verdict |
+| M4 | All 7 stages, props, environment, textures | in progress: all 7 stages dressed from the web build, day and dusk (props, decor, murals, sea + marina water with planar reflection, sky + clouds, scenery, animation, cloth, spawn pads, bloom, wet-ink coat, lamp pools, grade + tone map); layouts baked from the JS with web-exact hashes; stages rotate between matches. Left: APK size budget, phone verdict |
 | M5 | FX + procedural audio | — |
 | M6 | Menus, HUD, map, locker | — |
 | M7 | Zone Control, Boss mode | — |

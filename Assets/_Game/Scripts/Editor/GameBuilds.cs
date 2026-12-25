@@ -56,7 +56,59 @@ namespace Inkwave.EditorTools
         public static void BuildAndroidDevelopment()
         {
             BuildScene();
-            Build(BuildTarget.Android, "Builds/Android/ColorSplash.apk", BuildOptions.Development);
+            androidTextures();
+            // the phone runs the touch tier: what only the desktop reads leaves Resources for the build (Task 9 size budget)
+            parkDesktopOnly(true);
+            // Gradle packages incrementally into the previous APK and leaves the space of replaced files as holes (20 MB once):
+            // start from a fresh one so the APK size is the content's
+            const string gradleApk = "Library/Bee/Android/Prj/IL2CPP/Gradle/launcher/build/outputs/apk";
+            if (Directory.Exists(gradleApk)) Directory.Delete(gradleApk, true);
+            if (File.Exists("Builds/Android/ColorSplash.apk")) File.Delete("Builds/Android/ColorSplash.apk");
+            try { Build(BuildTarget.Android, "Builds/Android/ColorSplash.apk", BuildOptions.Development); }   // (no Unity LZ4 / LZ4HC: the APK's own deflate packs the stage bytes far tighter — 180 vs 309 MB)
+            finally { parkDesktopOnly(false); }
+        }
+
+        // Resources only the desktop reads: the 512 texture library (Texlib.bind picks 256 on touch and falls back to it)
+        static readonly string[] DesktopOnly = { "Texlib/texlib_albedo_512.png", "Texlib/texlib_normal_512.png", "Texlib/texlib_orm_512.png" };
+        const string Res = "Assets/_Game/Resources/", Parked = "Assets/_Game/DesktopOnly/";
+
+        static void parkDesktopOnly(bool park)
+        {
+            foreach (var f in DesktopOnly)
+            {
+                string from = (park ? Res : Parked) + f, to = (park ? Parked : Res) + f;
+                if (AssetDatabase.LoadMainAssetAtPath(from) == null) continue;
+                string dir = Path.GetDirectoryName(to).Replace('\\', '/');
+                if (!AssetDatabase.IsValidFolder(dir))
+                {
+                    string parent = Path.GetDirectoryName(dir).Replace('\\', '/');
+                    if (!AssetDatabase.IsValidFolder(parent)) AssetDatabase.CreateFolder(Path.GetDirectoryName(parent).Replace('\\', '/'), Path.GetFileName(parent));
+                    AssetDatabase.CreateFolder(parent, Path.GetFileName(dir));
+                }
+                string err = AssetDatabase.MoveAsset(from, to);
+                if (!string.IsNullOrEmpty(err)) Debug.LogError($"[Inkwave] could not move {from} → {to}: {err}");
+            }
+            // back home: drop the parking folder once only empty folders are left in it
+            string parked = Parked.TrimEnd('/');
+            if (!park && AssetDatabase.IsValidFolder(parked) &&
+                Array.TrueForAll(AssetDatabase.FindAssets("", new[] { parked }), g => AssetDatabase.IsValidFolder(AssetDatabase.GUIDToAssetPath(g))))
+                AssetDatabase.DeleteAsset(parked);
+            AssetDatabase.SaveAssets();
+        }
+
+        // Android texture formats: the baked AO lightmaps as EAC R11 (half of the automatic R8, ample for occlusion)
+        static void androidTextures()
+        {
+            foreach (var guid in AssetDatabase.FindAssets("t:Texture2D", new[] { Res + "Lightmaps" }))
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guid);
+                if (!(AssetImporter.GetAtPath(path) is TextureImporter ti)) continue;
+                var a = ti.GetPlatformTextureSettings("Android");
+                if (a.overridden && a.format == TextureImporterFormat.EAC_R) continue;
+                a.overridden = true; a.format = TextureImporterFormat.EAC_R; a.maxTextureSize = Mathf.Max(a.maxTextureSize, 2048);
+                ti.SetPlatformTextureSettings(a);
+                ti.SaveAndReimport();
+            }
         }
 
         static void Build(BuildTarget target, string location, BuildOptions options)

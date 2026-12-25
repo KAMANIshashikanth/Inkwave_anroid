@@ -7,7 +7,7 @@
 //                                         materials (three type + parameters, custom chunk tags, ShaderMaterial uniforms),
 //                                         textures, lights, fog, exposure, the environment's theme + uniforms + animation
 //                                         specs, the mural table
-//   Resources/Stages/<id>/<time>.sky.bytes  the sky (dome + clouds) as a 6-face RGBA half-float cubemap (+X −X +Y −Y +Z −Z,
+//   Resources/Stages/<id>/<time>.sky.bytes  the sky (dome + clouds) as a 6-face RGBE cubemap (+X −X +Y −Y +Z −Z,
 //                                         three's cube camera conventions, faces as rendered); <time>.env.bytes the same for
 //                                         the sky copy three's image-based light (PMREM) is made from (no sun disk)
 //   Resources/Stages/<id>/deck.bytes      the sea's deck distance field (R16F; RG16F on marina stages: + the hull union)
@@ -42,6 +42,18 @@ const footprint = (level) => level.blocks.filter((b) => (b.aligned || Math.abs(b
 const VA = { Position: 0, Normal: 1, Color: 3, TexCoord0: 4 };
 const F32 = 0, F16 = 1, UN8 = 2;
 const _f = new Float32Array(1), _u = new Uint32Array(_f.buffer);
+// RGBA half → Radiance RGBE (shared 8-bit exponent; alpha dropped — the sky / env cubes are opaque)
+function toRGBE(src) {
+  const n = src.length / 4, o = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const r = Math.max(0, fromHalf(src[i * 4])), g = Math.max(0, fromHalf(src[i * 4 + 1])), b = Math.max(0, fromHalf(src[i * 4 + 2]));
+    const v = Math.max(r, g, b);
+    if (!(v > 1e-32) || !Number.isFinite(v)) continue;   // black (E = 0)
+    const e = Math.ceil(Math.log2(v) + 1e-12), k = 256 / 2 ** e;   // v / 2^e in (0.5, 1]
+    o[i * 4] = Math.min(255, Math.floor(r * k)); o[i * 4 + 1] = Math.min(255, Math.floor(g * k)); o[i * 4 + 2] = Math.min(255, Math.floor(b * k)); o[i * 4 + 3] = e + 128;
+  }
+  return o;
+}
 function fromHalf(h) {
   const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 0x1f, m = h & 0x3ff;
   if (e === 0) return s * m * 2 ** -24;
@@ -186,7 +198,7 @@ function bakeCube(renderer, scene) {
   const N = skySize * skySize * 4, out = new Uint16Array(N * 6), tmp = new Uint16Array(N);
   for (let f = 0; f < 6; f++) { renderer.readRenderTargetPixels(rt, 0, 0, skySize, skySize, tmp, f); out.set(tmp, f * N); }
   rt.dispose();
-  return out.buffer;
+  return toRGBE(out).buffer;   // (RGBE: half the APK space of RGBA half; StageEnvironment decodes it)
 }
 const isSky = (o, env) => { for (let p = o; p; p = p.parent) if (p === env.sky) return true; return false; };
 

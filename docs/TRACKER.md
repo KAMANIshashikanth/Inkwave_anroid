@@ -7,8 +7,8 @@ progress, and what remains. Read it first in a new session.
 - **The evidence log** (per task: files, commands, captures, smoke results, commits): `docs/PORT_LOG.md`
 - **The project overview + milestone table:** `README.md`
 
-Last updated: 2026-12-25, after round 2 (Task 7 closed; Task 8 steps 1–2 and kelpline). The implementer left round 2
-uncommitted on 2026-11-15; Claude took over at the user's request, verified, fixed and committed it.
+Last updated: 2026-12-26, after Task 8 (all 7 stages dressed) and Task 9 step 1 (stage rotation). Round 2 (Task 7 +
+Task 8 layouts / kelpline) was finished by Claude after the implementer left it uncommitted.
 
 ---
 
@@ -57,7 +57,7 @@ it must not be committed.
 | M1 | Playable core on Tidewater: level, physics, player, camera, ink, squid, bots, Turf War, HUD-lite | **done**; phone passed ("no lag") |
 | M2 | Procedural squidkid (baked meshes, full character.js animation) | **done**; phone passed ("too good"). Material polish deferred → Task 18 |
 | M3 | All 12 mains, 15 subs, 19 specials | **done**; phone gate 19/19 specials PASS |
-| M4 | All 7 stages, props, environment, textures | **in progress**: Tidewater (Task 7 closed) and kelpline dressed, day + dusk; all 7 layouts baked (12/12 hashes). Left: saltpan, lockgate, terraces, crossmarket, halyard (§5), then Task 9 |
+| M4 | All 7 stages, props, environment, textures | **in progress**: all 7 stages dressed day + dusk (Task 8 done), stages rotate between matches; left: Task 9 size budget + the phone gate (§5) |
 | M5 | FX + procedural audio | not started (Tasks 10–11) |
 | M6 | UI: fonts/icons, full HUD, minimap, menus, showcase | not started (Tasks 12–15) |
 | M7 | Zone Control (+ optional Boss) | not started (Tasks 16–17) |
@@ -83,34 +83,35 @@ Each one is verified: compile check, build, smoke PASS, a log record and a commi
 | 7.2c | `Inkwave/Env/Scenery` (patchScenery HZ_*), lighthouse beam, cloth (instanced, team colours), spawn pads + barriers (`StageDecor`); **post fix**: URP post off (UberPost double-gamma) | `fc62a3d` | smoke t7j 53.4 / 55.1; phone t7j day 45.0 / dusk 43.2 fps, 0 errors (`c8e6e96`) |
 | 7.3 | Bloom (UnrealBloom, medium+ tiers), wet-ink coat (INK_LIGHTS / INK_LIGHT_MAPS / INK_SHADE), ambient probe fix (was ~1.9× bright), HDR captures, HDR glow vertex colours; 3 poses × day/dusk vs web (`Builds/Captures/r3-tidewater-*`) | cad927d | smoke t7k 39.9 / 38.3 (on battery; same-day baseline 38.0 / 39.1) |
 | 8.1–2 | `Tools/bake/layouts.mjs` → `Resources/Stages/<id>/layout.json`, `World/LayoutData.cs`, double-precision build geometry, `GameMain.startMap`, `-smoketest-map`; `TidewaterLayout.cs` removed | bfccd82 | `LayoutCheck.All` 12/12 hashes |
-| 8.k | kelpline: stage export day + dusk, `StageBlink` (blinking lamps), grates (`Level.shader` GRATE) | 89ff8e5 | smoke t8-kelpline 36.8 / 36.2, both teams ink |
+| 8.k | kelpline: stage export day + dusk, `StageBlink` (blinking lamps), grates (`Level.shader` GRATE) | 89ff8e5 | smoke t8-kelpline 36.8 / 36.2 (battery), both teams ink |
+| 8.s | saltpan + props.js spinners (`StageSpin`) | d2dce6d | smoke 55.5 / 57.5 |
+| 8.t / 8.c | terraces, crossmarket (819k tris, the heaviest) | 0036e50, a8ca15a | smoke 53.8 / 54.6, 50.8 / 52.7 |
+| 8.l | lockgate + marina water (`Sea.shader` MARINA, `Waterline.shader`, RG hull field, cloud panorama, far cube) | ff3427e | smoke 53.8 / 54.5 |
+| 8.h | halyard, dusk lamp pools (`Level.shader` LAMP_LIGHTS), palm sway (`PROP_SWAY`), planar reflection (`MarinaReflection`, medium+) | 24d5fbe | smoke 52.0 / 52.6; lockgate with reflection 44.9 |
+| 9.1 | stage × time rotation between matches (temporary), teardown; GPU leak fix (stage meshes, level mesh, AO) | 612dbf3 | `t9-rotate` 14 switches, graphics memory flat ~335 MB |
 
-## 5. In progress — Task 8 (the other stages): what is left
+## 5. In progress — Task 9 (M4 close): what is left
 
-Done: all 7 layouts (turf + 5 zones variants) load from `layout.json` with web-exact hashes; Tidewater and kelpline are
-dressed and playable (`-smoketest-map kelpline`). Task 7 is closed (log: "Task 7 (part 3)").
+Done: every stage dressed and playable day + dusk (`-smoketest-map <id>`, `-smoketest-time dusk`); between matches the
+game rotates stage × time (`GameMain.startMatch`, temporary until the menus) with a clean teardown.
 
-1. **Per stage, in order: saltpan, lockgate, terraces, crossmarket, halyard.** Stage export day + dusk
-   (`browser.mjs stage …`), port what the stage uses (check its sources and the export's object list), smoke
-   `-Map <id> -Tag t8-<id>` day + dusk (both teams' turf > 0), captures + web twins
-   (`StageCapture.Stage -captureStage <id>` then `webshots.mjs`), log, commit.
-2. Features still unported that later stages need: spinner props (`props:spin:*`, StageLoader merges them as static
-   today), palm frond sway (decor.js frondMaterial, `sway` attribute), Halyard's marina water (GLSL_SEA_MARINA, planar
-   reflection) + props-marina-*, and the **dusk lamp pools** (levelMaterial.js `LAMP_LIGHTS` / `setLevelLamps`: only
-   Halyard has `decor.lamps`, so they land with Halyard; `inkDirect` in Level.shader is the hook).
-3. **See-through window** (levelMaterial `uSeeOn` …): deferred to Task 13 (HUD). The Tidewater `spawn` capture pose shows
-   why: the web cuts a window in the loggia wall.
-4. **Phone gate:** the Task 7 verdict is still pending (§10). An APK with Tidewater + kelpline is built (101 MiB, `Builds/Android/ColorSplash.apk`).
+1. **Size budget (step 2):** the plan wants the APK under 150 MB. With all 7 stages it was 180.2 MB (`Builds/build_android.log`:
+   textures 210 MB + stage bytes 386 MB before compression). Android builds now park the desktop-only texlib 512 set
+   outside Resources and store the AO lightmaps as EAC R11; the sky / env cubes are RGBE (half the bytes); Gradle's
+   incremental packaging left 20 MB of holes in the APK, so builds now start from a fresh one: **142.9 MB (136 MiB), under
+   budget** (step 2 done for size). LZ4HC made it worse (309 MB: the APK's deflate packs the stage bytes far tighter). Next levers if needed: dedupe the prop atlas `t0` (the same 2048² in 6 stages), prop LOD on
+   the low tier, zones-only lightmaps until Task 16.
+2. **Texture memory per stage on the low tier** (step 2): not measured on the device yet.
+3. **Phone gate (step 3):** the user plays at least 3 stages by touch (the rotation brings a new stage each match).
+   The Task 7 verdict is also still pending (§10).
+4. **See-through window** (levelMaterial `uSeeOn`): deferred to Task 13 (HUD).
 
 ## 6. Remaining tasks (8 → 19), in order
 
 The full instructions are in the plan; this is the condensed to-do list.
 
-- **Task 8 — the remaining five stages** (layouts and kelpline done, see §5): saltpan, lockgate, terraces,
-  crossmarket, halyard. Halyard needs marina water (GLSL_SEA_MARINA, planar reflection), props-marina-* and the dusk
-  lamp pools.
-- **Task 9 — M4 close:** rotate maps × times each match (temporary until the menus), APK size and texture memory
-  budget (APK under 150 MB), phone gate with at least 3 stages played by the user.
+- **Task 9 — M4 close:** rotation done (§4 9.1); APK size and texture memory budget (APK under 150 MB), phone gate with
+  at least 3 stages played by the user (§5).
 - **Task 10 — FX (M5):**
   - port fx.js (pooled particles via instanced draws, not ParticleSystem), fxHooks, screenfx (uGUI overlay) and
     swimWake (the ink wake in `Level.shader`: `uWake*` / `uSwimH/F`);
@@ -152,6 +153,10 @@ Known costs and hitch sources, in rough order:
   `StageDecor` cloth draws (a new MaterialPropertyBlock per batch);
 - the smoke's own screenshots freeze the phone about 0.5 s, so ignore min fps in phone summaries;
 - bloom costs about 2.8 fps on the Windows iGPU (medium / high tiers only; the phone's low tier skips it);
+- the marina planar reflection costs about 9 fps on lockgate on the desktop high tier (53.8 → 44.9; medium+ only, as the
+  web; the reflection camera renders without shadows);
+- crossmarket's dressing is 819k triangles (the heaviest stage);
+- managed memory grows about 1 MB per stage switch (`t9-rotate`); GPU memory is flat;
 - every stage's dressing ships in Resources (kelpline adds 50 MB on disk; the Windows build is 428 MB): strip the
   zones-only and desktop-only data on Android, and consider loading stages from AssetBundles / Addressables.
 
