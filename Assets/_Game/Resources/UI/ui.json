@@ -1,0 +1,315 @@
+{
+ "size": 128,
+ "twoTone": [
+  {
+   "id": "weapon_shooter",
+   "set": "weapon",
+   "name": "shooter",
+   "ink": true
+  },
+  {
+   "id": "weapon_roller",
+   "set": "weapon",
+   "name": "roller",
+   "ink": true
+  },
+  {
+   "id": "weapon_charger",
+   "set": "weapon",
+   "name": "charger",
+   "ink": true
+  },
+  {
+   "id": "weapon_blaster",
+   "set": "weapon",
+   "name": "blaster",
+   "ink": true
+  },
+  {
+   "id": "weapon_bucket",
+   "set": "weapon",
+   "name": "bucket",
+   "ink": true
+  },
+  {
+   "id": "weapon_spinner",
+   "set": "weapon",
+   "name": "spinner",
+   "ink": true
+  },
+  {
+   "id": "weapon_twins",
+   "set": "weapon",
+   "name": "twins",
+   "ink": true
+  },
+  {
+   "id": "weapon_brush",
+   "set": "weapon",
+   "name": "brush",
+   "ink": true
+  },
+  {
+   "id": "weapon_dualies",
+   "set": "weapon",
+   "name": "dualies",
+   "ink": true
+  },
+  {
+   "id": "weapon_slosher",
+   "set": "weapon",
+   "name": "slosher",
+   "ink": true
+  },
+  {
+   "id": "weapon_splatling",
+   "set": "weapon",
+   "name": "splatling",
+   "ink": true
+  },
+  {
+   "id": "sub_bomb",
+   "set": "sub",
+   "name": "bomb",
+   "ink": true
+  },
+  {
+   "id": "sub_sticky",
+   "set": "sub",
+   "name": "sticky",
+   "ink": true
+  },
+  {
+   "id": "sub_burst",
+   "set": "sub",
+   "name": "burst",
+   "ink": true
+  },
+  {
+   "id": "sub_seeker",
+   "set": "sub",
+   "name": "seeker",
+   "ink": true
+  },
+  {
+   "id": "sub_scan",
+   "set": "sub",
+   "name": "scan",
+   "ink": true
+  },
+  {
+   "id": "sub_curtain",
+   "set": "sub",
+   "name": "curtain",
+   "ink": true
+  },
+  {
+   "id": "sub_sprinkler",
+   "set": "sub",
+   "name": "sprinkler",
+   "ink": true
+  },
+  {
+   "id": "sub_mine",
+   "set": "sub",
+   "name": "mine",
+   "ink": true
+  },
+  {
+   "id": "sub_beacon",
+   "set": "sub",
+   "name": "beacon",
+   "ink": true
+  },
+  {
+   "id": "sub_mist",
+   "set": "sub",
+   "name": "mist",
+   "ink": true
+  },
+  {
+   "id": "special_slam",
+   "set": "special",
+   "name": "slam",
+   "ink": true
+  },
+  {
+   "id": "special_storm",
+   "set": "special",
+   "name": "storm",
+   "ink": true
+  },
+  {
+   "id": "special_barrage",
+   "set": "special",
+   "name": "barrage",
+   "ink": true
+  },
+  {
+   "id": "special_bubbler",
+   "set": "special",
+   "name": "bubbler",
+   "ink": true
+  },
+  {
+   "id": "special_sonar",
+   "set": "special",
+   "name": "sonar",
+   "ink": true
+  },
+  {
+   "id": "special_strike",
+   "set": "special",
+   "name": "strike",
+   "ink": true
+  },
+  {
+   "id": "special_zooka",
+   "set": "special",
+   "name": "zooka",
+   "ink": true
+  },
+  {
+   "id": "special_wail",
+   "set": "special",
+   "name": "wail",
+   "ink": true
+  },
+  {
+   "id": "special_kraken",
+   "set": "special",
+   "name": "kraken",
+   "ink": true
+  },
+  {
+   "id": "special_blower",
+   "set": "special",
+   "name": "blower",
+   "ink": true
+  },
+  {
+   "id": "special_jetpack",
+   "set": "special",
+   "name": "jetpack",
+   "ink": true
+  },
+  {
+   "id": "special_stamp",
+   "set": "special",
+   "name": "stamp",
+   "ink": true
+  },
+  {
+   "id": "special_booyah",
+   "set": "special",
+   "name": "booyah",
+   "ink": true
+  },
+  {
+   "id": "special_zipcaster",
+   "set": "special",
+   "name": "zipcaster",
+   "ink": true
+  },
+  {
+   "id": "special_crab",
+   "set": "special",
+   "name": "crab",
+   "ink": true
+  },
+  {
+   "id": "special_barrage_sticky",
+   "set": "special",
+   "name": "barrage_sticky",
+   "ink": true
+  },
+  {
+   "id": "special_barrage_burst",
+   "set": "special",
+   "name": "barrage_burst",
+   "ink": true
+  },
+  {
+   "id": "special_barrage_seeker",
+   "set": "special",
+   "name": "barrage_seeker",
+   "ink": true
+  },
+  {
+   "id": "special_barrage_mist",
+   "set": "special",
+   "name": "barrage_mist",
+   "ink": true
+  }
+ ],
+ "glyphs": [
+  "play",
+  "gear",
+  "question",
+  "star",
+  "back",
+  "next",
+  "check",
+  "close",
+  "crown",
+  "clock",
+  "pencil",
+  "map",
+  "bot",
+  "gamepad",
+  "keyboard",
+  "monitor",
+  "speaker",
+  "flag",
+  "reset",
+  "sun",
+  "moon",
+  "users",
+  "drop",
+  "swords",
+  "hanger",
+  "dice",
+  "shirt",
+  "eye",
+  "hair",
+  "palette",
+  "sparkle",
+  "rotate",
+  "bolt",
+  "target",
+  "feather",
+  "online",
+  "copy",
+  "paste",
+  "exit",
+  "lock",
+  "plus",
+  "key",
+  "smile",
+  "booyah",
+  "hand",
+  "note",
+  "flex",
+  "signal",
+  "squidlet",
+  "squid",
+  "splat",
+  "death"
+ ],
+ "stages": [
+  "tidewater-day",
+  "tidewater-dusk",
+  "kelpline-day",
+  "kelpline-dusk",
+  "saltpan-day",
+  "saltpan-dusk",
+  "terraces-day",
+  "terraces-dusk",
+  "crossmarket-day",
+  "crossmarket-dusk",
+  "lockgate-day",
+  "lockgate-dusk",
+  "halyard-day",
+  "halyard-dusk"
+ ]
+}
