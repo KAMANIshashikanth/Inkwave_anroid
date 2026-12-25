@@ -7,7 +7,7 @@ progress, and what remains. Read it first in a new session.
 - **The evidence log** (per task: files, commands, captures, smoke results, commits): `docs/PORT_LOG.md`
 - **The project overview + milestone table:** `README.md`
 
-Last updated: 2026-12-26 (second session), after Tasks 11 (audio), 12 (UI foundation) and 14 (menus + game flow), done on branch `menus-audio`.
+Last updated: 2026-12-26 (second session), after Tasks 11 (audio), 12 (UI foundation) and 14 (menus + game flow), merged to main and pushed (`c0bd82e`).
 Earlier the same day: Task 8 (all 7 stages dressed) and Task 9 (stage rotation, APK size). Round 2 (Task 7 +
 Task 8 layouts / kelpline) was finished by Claude after the implementer left it uncommitted.
 
