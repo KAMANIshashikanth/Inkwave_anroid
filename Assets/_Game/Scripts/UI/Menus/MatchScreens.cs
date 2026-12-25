@@ -1,0 +1,250 @@
+// menus.js _scr_pause and _scr_results (Task 14). Pause: RESUME / SETTINGS / HOW TO PLAY / QUIT MATCH (press twice)
+// beside the match card (mode, bots, stage, time left, your turf / splats / splatted / special, both squads).
+// Results: VICTORY / DEFEAT, the turf split, both squads' turf points and splats, the XP earned with the level bar,
+// then PLAY AGAIN (same stage and rules), CHANGE STAGE or MAIN MENU.
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Inkwave
+{
+    public class MatchSetup
+    {
+        public string mode = "turf", map = "tidewater", time = "day", difficulty = "normal";
+        public float duration = 180;
+        public bool practice => mode == "practice";
+    }
+
+    public class MatchSummary
+    {
+        public bool won, practice;
+        public Vector2 coverage;
+        public string map, time;
+        public Profile.XpGain xp;
+        public readonly System.Collections.Generic.List<PlayerLine> players = new System.Collections.Generic.List<PlayerLine>();
+        public class PlayerLine { public string name, weapon; public int team, splats, deaths; public float turf; public bool local; }
+    }
+
+    public class PauseScreen : MenuScreen
+    {
+        public override string scrim => "dim";
+        public override string parent => null;
+        Text quitLabel, modeText, mapText, timeText, turf, splats, deaths, special;
+        RectTransform squadA, squadB;
+        float quitArmed, refreshT;
+
+        public override void build()
+        {
+            var splat = UiKit.image(root, "splat", UiTheme.A, UiIcons.glyph("splat"));
+            splat.rectTransform.place(0, 1, 0.5f, 0.5f, new Vector2(110, -140), new Vector2(150, 150));
+            var t = UiKit.title(root, "PAUSED", 76, Color.white, TextAnchor.MiddleLeft, 3.5f);
+            t.rectTransform.place(0, 1, 0, 0.5f, new Vector2(54, -150), new Vector2(500, 100));
+            float y = -230;
+            var resume = UiKit.button(root, "RESUME", () => GameMain.instance.resumeMatch(), "light", UiIcons.glyph("play"), null, 34, 14);
+            resume.rt.place(0, 1, 0, 1, new Vector2(48, y), new Vector2(400, 74)); y -= 92;
+            var set = UiKit.button(root, "SETTINGS", () => { SettingsScreen.returnTo = "pause"; M.show("settings"); }, "dark", UiIcons.glyph("gear"), null, 28, 12);
+            set.rt.place(0, 1, 0, 1, new Vector2(48, y), new Vector2(380, 60)); y -= 74;
+            var how = UiKit.button(root, "HOW TO PLAY", () => { HowToScreen.returnTo = "pause"; M.show("howto"); }, "dark", UiIcons.glyph("question"), null, 28, 12);
+            how.rt.place(0, 1, 0, 1, new Vector2(48, y), new Vector2(380, 60)); y -= 74;
+            var quit = UiKit.button(root, "QUIT MATCH", onQuit, "dark", UiIcons.glyph("close"), null, 28, 12);
+            quit.rt.place(0, 1, 0, 1, new Vector2(48, y), new Vector2(380, 60));
+            quitLabel = quit.label;
+
+            var card = UiKit.panel(root, "match", UiTheme.PANEL, 20);
+            var crt = (RectTransform)card.transform.parent;
+            crt.anchorMin = new Vector2(1, 0.5f); crt.anchorMax = new Vector2(1, 0.5f); crt.pivot = new Vector2(1, 0.5f);
+            crt.anchoredPosition = new Vector2(-44, 0); crt.sizeDelta = new Vector2(600, 480);
+            var chip = UiKit.roundImage(card.transform, "mode", UiTheme.A, 10);
+            chip.rectTransform.place(0, 1, 0, 1, new Vector2(20, -20), new Vector2(130, 30));
+            modeText = UiKit.title(chip.transform, "TURF WAR", UiTheme.FS_S, UiTheme.ink(UiTheme.A), TextAnchor.MiddleCenter, 0); modeText.rectTransform.fill();
+            mapText = UiKit.title(card.transform, "", 28, Color.white, TextAnchor.MiddleLeft, 2);
+            mapText.rectTransform.place(0, 1, 0, 0.5f, new Vector2(20, -76), new Vector2(400, 36));
+            timeText = UiKit.title(card.transform, "", 40, Color.white, TextAnchor.MiddleRight, 2.5f);
+            timeText.rectTransform.place(1, 1, 1, 0.5f, new Vector2(-24, -52), new Vector2(160, 50));
+            var you = UiKit.roundImage(card.transform, "you", new Color(1, 1, 1, 0.06f), 14);
+            you.rectTransform.place(0, 1, 0, 1, new Vector2(20, -108), new Vector2(560, 80));
+            turf = stat(you.transform, 0, "TURF"); splats = stat(you.transform, 1, "SPLATS"); deaths = stat(you.transform, 2, "SPLATTED"); special = stat(you.transform, 3, "SPECIAL");
+            squadA = UiKit.node("A", card.transform).place(0, 1, 0, 1, new Vector2(20, -204), new Vector2(272, 260));
+            squadB = UiKit.node("B", card.transform).place(0, 1, 0, 1, new Vector2(308, -204), new Vector2(272, 260));
+        }
+
+        Text stat(Transform parent, int i, string label)
+        {
+            var box = UiKit.node("s" + i, parent).place(0, 0.5f, 0, 0.5f, new Vector2(8 + i * 138, 0), new Vector2(132, 70));
+            var v = UiKit.title(box, "0", 28, Color.white, TextAnchor.MiddleCenter, 2); v.rectTransform.place(0.5f, 0.5f, 0.5f, 0.5f, new Vector2(0, 8), new Vector2(130, 36));
+            var l = UiKit.text(box, label, 11, UiTheme.MUTED, TextAnchor.MiddleCenter, UiTheme.display); l.rectTransform.place(0.5f, 0.5f, 0.5f, 0.5f, new Vector2(0, -20), new Vector2(130, 16));
+            return v;
+        }
+
+        void squad(RectTransform host, int team, Match m)
+        {
+            foreach (Transform c in host) Object.Destroy(c.gameObject);
+            var col = G.teamColors[team];
+            var head = UiKit.title(host, (GameMain.instance?.palette?.names[team] ?? Config.TEAM_NAMES[team]).ToUpperInvariant(), UiTheme.FS_M, col, TextAnchor.MiddleLeft, 1.4f);
+            head.rectTransform.place(0, 1, 0, 0.5f, new Vector2(4, -12), new Vector2(260, 24));
+            int i = 0;
+            foreach (var a in m.actors)
+            {
+                if (a.team != team) continue;
+                var row = UiKit.roundImage(host, "p", a.isLocal ? new Color(col.r, col.g, col.b, 0.28f) : new Color(1, 1, 1, 0.05f), 10);
+                row.rectTransform.place(0, 1, 0, 1, new Vector2(0, -30 - i * 46), new Vector2(272, 40));
+                var ih = UiKit.node("ic", row.transform).place(0, 0.5f, 0, 0.5f, new Vector2(6, 0), new Vector2(34, 34));
+                var ic = UiIcons.weapon(ih, a.weapon.id, col); ic.rt.fill();
+                var n = UiKit.text(row.transform, a.name + (a.isLocal ? "  (YOU)" : ""), UiTheme.FS_S, a.alive ? Color.white : UiTheme.MUTED, TextAnchor.MiddleLeft, null, FontStyle.Bold);
+                n.rectTransform.fill(48, 0, 50, 0);
+                var st = UiKit.text(row.transform, a.alive ? (a.specialReady() ? "READY" : "") : $"{Mathf.CeilToInt(a.respawnTimer)}s", UiTheme.FS_XS, a.alive ? UiTheme.HV : UiTheme.MUTED, TextAnchor.MiddleRight, UiTheme.display);
+                st.rectTransform.fill(0, 0, 10, 0);
+                i++;
+            }
+        }
+
+        public override void onShow()
+        {
+            quitArmed = 0; quitLabel.text = "QUIT MATCH";
+            refresh();
+        }
+
+        void refresh()
+        {
+            var m = G.match;
+            if (m == null) return;
+            modeText.text = m.practice ? "PRACTICE" : "TURF WAR";
+            mapText.text = Config.mapById(G.level?.layout?.id)?.name ?? "";
+            float t = Mathf.Max(0, m.time);
+            timeText.text = m.practice ? "FREE" : $"{Mathf.FloorToInt(t / 60)}:{Mathf.FloorToInt(t % 60):00}";
+            var loc = m.local;
+            if (loc != null)
+            {
+                turf.text = $"{loc.stats.turf:0}p"; splats.text = loc.stats.splats.ToString(); deaths.text = loc.stats.deaths.ToString();
+                special.text = Mathf.RoundToInt(loc.specialFrac() * 100) + "%";
+            }
+            squad(squadA, 0, m);
+            squadB.gameObject.SetActive(!m.practice);
+            if (!m.practice) squad(squadB, 1, m);
+        }
+
+        void onQuit()
+        {
+            if (quitArmed <= 0) { quitArmed = 2.6f; quitLabel.text = "TAP AGAIN TO QUIT"; quitLabel.color = UiTheme.DANGER; G.audio?.play("ui_click"); return; }
+            GameMain.instance.quitMatch();
+        }
+
+        public override void tick(float dt)
+        {
+            if (quitArmed > 0) { quitArmed -= dt; if (quitArmed <= 0) { quitLabel.text = "QUIT MATCH"; quitLabel.color = Color.white; } }
+        }
+        public override bool back() { GameMain.instance.resumeMatch(); return true; }
+    }
+
+    public class ResultsScreen : MenuScreen
+    {
+        public static MatchSummary data;
+        public override string scrim => "dim";
+        public override string parent => "main";
+        Text banner, pctA, pctB, xpGain, lvl, lvlUp;
+        Image barA, xpFill;
+        RectTransform squadA, squadB;
+        float t, xpFrom, xpTo; bool levelled;
+
+        public override void build()
+        {
+            banner = UiKit.title(root, "VICTORY!", 84, Color.white, TextAnchor.MiddleCenter, 4f);
+            banner.rectTransform.place(0.5f, 1, 0.5f, 0.5f, new Vector2(0, -78), new Vector2(900, 110));
+            var bar = UiKit.panel(root, "turf", UiTheme.B, 16, true, 3);
+            ((RectTransform)bar.transform.parent).place(0.5f, 1, 0.5f, 1, new Vector2(0, -146), new Vector2(820, 44));
+            bar.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+            barA = UiKit.image(bar.transform, "a", UiTheme.A);
+            barA.rectTransform.anchorMin = Vector2.zero; barA.rectTransform.anchorMax = new Vector2(0.5f, 1); barA.rectTransform.offsetMin = barA.rectTransform.offsetMax = Vector2.zero;
+            pctA = UiKit.title(bar.transform, "", 26, Color.white, TextAnchor.MiddleLeft, 2); pctA.rectTransform.fill(16, 0, 0, 0);
+            pctB = UiKit.title(bar.transform, "", 26, Color.white, TextAnchor.MiddleRight, 2); pctB.rectTransform.fill(0, 0, 16, 0);
+            squadA = UiKit.node("A", root).place(0.5f, 1, 1, 1, new Vector2(-10, -212), new Vector2(400, 250));
+            squadB = UiKit.node("B", root).place(0.5f, 1, 0, 1, new Vector2(10, -212), new Vector2(400, 250));
+            var xp = UiKit.panel(root, "xp", UiTheme.PANEL, 16);
+            ((RectTransform)xp.transform.parent).place(0.5f, 0, 0.5f, 0, new Vector2(-230, 34), new Vector2(500, 96));
+            var lp = UiKit.roundImage(xp.transform, "lvl", Color.white, 10);
+            lp.rectTransform.place(0, 0.5f, 0, 0.5f, new Vector2(16, 0), new Vector2(80, 36));
+            lvl = UiKit.title(lp.transform, "", UiTheme.FS_L, UiTheme.K, TextAnchor.MiddleCenter, 0); lvl.rectTransform.fill();
+            var mh = UiKit.node("bar", xp.transform).place(0, 0.5f, 0, 0.5f, new Vector2(110, -12), new Vector2(370, 16));
+            xpFill = UiKit.meter(mh, 0, UiTheme.A, 16); ((RectTransform)xpFill.transform.parent).fill();
+            xpGain = UiKit.title(xp.transform, "", UiTheme.FS_L, Color.white, TextAnchor.MiddleLeft, 1.5f);
+            xpGain.rectTransform.place(0, 0.5f, 0, 0.5f, new Vector2(110, 16), new Vector2(240, 28));
+            lvlUp = UiKit.title(xp.transform, "LEVEL UP!", UiTheme.FS_L, UiTheme.HV, TextAnchor.MiddleRight, 1.5f);
+            lvlUp.rectTransform.place(1, 0.5f, 1, 0.5f, new Vector2(-18, 16), new Vector2(180, 28));
+            var again = UiKit.button(root, "PLAY AGAIN", () => GameMain.instance.playAgain(), "accent", UiIcons.glyph("rotate"), null, 30, 14);
+            again.rt.place(0.5f, 0, 0, 0, new Vector2(290, 70), new Vector2(330, 64)); again.press.sound = "ui_confirm";
+            var stage = UiKit.button(root, "CHANGE STAGE", () => { GameMain.instance.toMenu("setup"); }, "dark", UiIcons.glyph("map"), null, 17, 12);
+            stage.rt.place(0.5f, 0, 0, 0, new Vector2(290, 18), new Vector2(206, 44));
+            var menu = UiKit.button(root, "MENU", () => GameMain.instance.toMenu("main"), "dark", UiIcons.glyph("back"), null, 17, 12);
+            menu.rt.place(0.5f, 0, 0, 0, new Vector2(506, 18), new Vector2(114, 44));
+        }
+
+        void squad(RectTransform host, int team)
+        {
+            foreach (Transform c in host) Object.Destroy(c.gameObject);
+            var col = G.teamColors[team];
+            var head = UiKit.title(host, (GameMain.instance?.palette?.names[team] ?? Config.TEAM_NAMES[team]).ToUpperInvariant(), UiTheme.FS_L, col, TextAnchor.MiddleLeft, 1.6f);
+            head.rectTransform.place(0, 1, 0, 0.5f, new Vector2(6, -14), new Vector2(380, 28));
+            var cols = UiKit.text(host, "TURF   SPLATS / SPLATTED", UiTheme.FS_XS, UiTheme.MUTED, TextAnchor.MiddleRight, UiTheme.display);
+            cols.rectTransform.place(1, 1, 1, 0.5f, new Vector2(-12, -14), new Vector2(240, 20));
+            int i = 0;
+            foreach (var p in data.players)
+            {
+                if (p.team != team) continue;
+                var row = UiKit.roundImage(host, "p", p.local ? new Color(col.r, col.g, col.b, 0.3f) : new Color(0.08f, 0.07f, 0.11f, 0.82f), 10);
+                row.rectTransform.place(0, 1, 0, 1, new Vector2(0, -34 - i * 50), new Vector2(400, 44));
+                var ih = UiKit.node("ic", row.transform).place(0, 0.5f, 0, 0.5f, new Vector2(6, 0), new Vector2(38, 38));
+                var ic = UiIcons.weapon(ih, p.weapon, col); ic.rt.fill();
+                var n = UiKit.text(row.transform, p.name + (p.local ? "  (YOU)" : ""), UiTheme.FS_M, Color.white, TextAnchor.MiddleLeft, null, FontStyle.Bold);
+                n.rectTransform.fill(52, 0, 150, 0);
+                var s = UiKit.text(row.transform, $"{p.turf:0}p   {p.splats} / {p.deaths}", UiTheme.FS_S, Color.white, TextAnchor.MiddleRight, UiTheme.display);
+                s.rectTransform.fill(0, 0, 12, 0);
+                i++;
+            }
+        }
+
+        public override void onShow()
+        {
+            if (data == null) return;
+            t = 0;
+            var A = G.teamColors[0];
+            banner.text = data.practice ? "PRACTICE OVER" : data.won ? "VICTORY!" : "DEFEAT";
+            banner.color = data.won ? Color.white : UiTheme.MUTED;
+            float a = data.coverage.x, b = data.coverage.y, sum = Mathf.Max(1e-4f, a + b);
+            barA.color = A; barA.transform.parent.GetComponent<Image>().color = G.teamColors[1];
+            barA.rectTransform.anchorMax = new Vector2(a / sum, 1);
+            pctA.text = $"{a * 100:0.0}%"; pctB.text = $"{b * 100:0.0}%";
+            pctA.color = UiTheme.ink(A); pctB.color = UiTheme.ink(G.teamColors[1]);
+            barA.transform.parent.parent.gameObject.SetActive(!data.practice);
+            squad(squadA, 0);
+            squadB.gameObject.SetActive(!data.practice);
+            if (!data.practice) squad(squadB, 1);
+            var x = data.xp;
+            if (x != null)
+            {
+                xpGain.text = $"+{x.gained:N0} XP";
+                levelled = x.levelAfter > x.levelBefore;
+                xpFrom = x.before / (float)PROGRESSION.xpForLevel(x.levelBefore);
+                xpTo = G.profile.xp / (float)G.profile.xpToNext;
+                lvl.text = "LV " + x.levelBefore;
+            }
+            else { xpGain.text = ""; levelled = false; xpFrom = xpTo = G.profile.xp / (float)G.profile.xpToNext; lvl.text = "LV " + G.profile.level; }
+            lvlUp.enabled = false;
+            UiKit.setMeter(xpFill, xpFrom);
+        }
+
+        public override void tick(float dt)
+        {
+            if (data == null) return;
+            t += dt;
+            float k = Mathf.Clamp01((t - 0.6f) / 1.4f);
+            if (levelled)
+            {
+                // fill to the top, roll over, then fill to the new value
+                if (k < 0.5f) UiKit.setMeter(xpFill, Mathf.Lerp(xpFrom, 1, k * 2));
+                else { UiKit.setMeter(xpFill, Mathf.Lerp(0, xpTo, (k - 0.5f) * 2)); if (!lvlUp.enabled) { lvlUp.enabled = true; lvl.text = "LV " + G.profile.level; G.audio?.play("level_up"); } }
+            }
+            else UiKit.setMeter(xpFill, Mathf.Lerp(xpFrom, xpTo, k));
+            banner.rectTransform.localScale = Vector3.one * (1 + 0.25f * Mathf.Exp(-t * 6) * Mathf.Cos(t * 18));
+        }
+        public override bool back() { GameMain.instance.toMenu("main"); return true; }
+    }
+}

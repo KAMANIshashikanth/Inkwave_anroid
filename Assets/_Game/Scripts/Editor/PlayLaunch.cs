@@ -27,6 +27,7 @@ namespace Inkwave.EditorTools
             if (EditorApplication.isPlaying) { EditorApplication.isPlaying = false; }
             EditorPrefs.SetString(MapKey, map);
             EditorPrefs.SetString(TimeKey, time);
+            SessionState.SetBool("inkwave.play.direct", true);   // GameMain skips the menus for this Play session only
             EditorSceneManager.OpenScene(GameBuilds.ScenePath, OpenSceneMode.Single);
             // the Game view, maximised, so the match fills the editor window
             var gv = System.Type.GetType("UnityEditor.GameView,UnityEditor");

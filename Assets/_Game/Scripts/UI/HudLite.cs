@@ -106,7 +106,7 @@ namespace Inkwave
             btn.anchorMin = btn.anchorMax = new Vector2(0.5f, 0.5f); btn.sizeDelta = new Vector2(320, 70); btn.anchoredPosition = new Vector2(0, -130);
             var bimg = btn.gameObject.AddComponent<Image>(); bimg.color = new Color(1, 0.54f, 0.08f);
             var b = btn.gameObject.AddComponent<Button>();
-            b.onClick.AddListener(() => { resultPanel.gameObject.SetActive(false); GameMain.instance.startMatch(); });
+            b.onClick.AddListener(() => { resultPanel.gameObject.SetActive(false); if (GameMain.instance.menus != null) GameMain.instance.playAgain(); else GameMain.instance.startMatch(); });
             var bl = label(btn, "label", 30, TextAnchor.MiddleCenter, new Vector2(0, 0), new Vector2(1, 1), Vector2.zero, Vector2.zero);
             bl.text = "PLAY AGAIN"; bl.color = new Color(0.08f, 0.07f, 0.11f);
             resultPanel.gameObject.SetActive(false);
@@ -118,6 +118,10 @@ namespace Inkwave
             }
         }
 
+
+        // hidden in the menus and the attract match (main.js hud.setVisible)
+        public void setVisible(bool v) { if (canvas != null && canvas.enabled != v) canvas.enabled = v; }
+        public void hideResults() { if (resultPanel != null) resultPanel.gameObject.SetActive(false); }
 
         public void banner(string text) { bannerText.text = text; bannerT = 1.6f; }
         public void countdown(int n) => banner(n.ToString());

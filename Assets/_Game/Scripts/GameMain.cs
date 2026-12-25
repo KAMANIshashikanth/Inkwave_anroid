@@ -1,6 +1,9 @@
-// Port of src/main.js (M1 subset) — boot, stage build, main loop and game-flow orchestration for a Turf War match
-// against bots on the start stage (GameMain.startMap, any baked layout). Menus, the attract backdrop, music, the death marks and
-// online play are not in yet; their places in the loop are kept in the same order as the JS so later milestones slot in.
+// Port of src/main.js — boot, stage build, main loop and game-flow orchestration: menus ⇄ attract mode ⇄ matches ⇄
+// results (Task 14). The game boots into the title screen over an attract match (bots inking the stage while the camera
+// orbits), the stage select starts a Turf War or a practice round, the pause menu and the results screen sit over the
+// match, and the profile collects XP. Smoke runs (-smoketest) skip the menus and play straight away, as before.
+// Audio (Task 11): main.js's event → sound wiring, the music per screen / match phase, and the harbour ambience.
+using System.Collections;
 using System.Collections.Generic;
 using Inkwave.World;
 using UnityEngine;
@@ -18,6 +21,7 @@ namespace Inkwave
         public HudLite hud;
         public LevelView levelView;
         public TeamPalette palette;
+        public MenuSystem menus;
         public float fps;
         float fpsAcc; int fpsN;
         readonly List<System.Action> unsubs = new List<System.Action>();
@@ -33,31 +37,36 @@ namespace Inkwave
         public static int rosterSeed;       // the roster's RNG seed (logged in summary.txt so a run can be replayed)
         public static string startSpecial;  // the local player's special (-smoketest-special; default: the weapon's own)
         public static string stageTime = "day";   // 'day' | 'dusk' (MAPS[].times → the environment theme; -smoketest-time)
-        public static string startMap = "tidewater";   // the stage (Config.MAPS id; -smoketest-map) until the menus pick one
+        public static string startMap = "tidewater";   // the stage (Config.MAPS id; -smoketest-map, else the stage select)
+        public static bool menuWalk;        // -menuwalk (Dev/MenuWalk.cs): boot into the menus even in a batch run
         public GameObject stageDressing;
+        public MatchSetup lastSetup;
+        bool stageBuilt, directPlay;
+        string musicTrack;
+        float resultsT = -1;
 
         void Awake()
         {
             instance = this;
-            Application.targetFrameRate = 60;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             G.settings = Settings.load();
+            G.profile = Profile.load();
             G.input = new InputState();
             bool touchMode = TouchControls.shouldUseTouch(G.settings);
-            // touch devices default to the low tier for its memory footprint (small atlas, small shadow map), and to no
-            // shadows — each default only while the player has not picked one themselves
-            if (touchMode && !G.settings.qualityChosen) G.settings.quality = "low";
-            if (touchMode && !G.settings.shadowsChosen) G.settings.shadows = false;
+            touchDefaults(touchMode);
             G.quality = Config.rendererQuality(G.settings, touchMode);
             G.input.setTouchMode(touchMode);
             touch = new TouchControls(G.input);
             touch.mount();
+            G.input.onPause = () => pauseMatch();
             G.fx = new Fx();
-            G.audio = new AudioSys();
+            G.audio = new AudioSystem();
             Kits.init();   // kits/index.js: the kit weapons register themselves
             SpecialSystem.init();
             if (cam == null) cam = Camera.main;
+            if (cam != null && cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
             applyRenderQuality(touchMode);
+            applyFrameCap();
             // dev trace (editor / development builds): the local player's special lifecycle in the log, so a press that never
             // reaches the game can be told apart from a special that starts but shows nothing
             if (Debug.isDebugBuild)
@@ -66,6 +75,15 @@ namespace Inkwave
                 on("special:start", e => { if (e.actor == G.match?.local) Debug.Log($"[Inkwave] special start: {e.id}"); });
                 on("special:end", e => { if (e.actor == G.match?.local) Debug.Log($"[Inkwave] special end: {e.id} ({e.reason})"); });
             }
+            bindAudioEvents();
+        }
+
+        // touch devices default to the low tier for its memory footprint (small atlas, small shadow map), and to no
+        // shadows — each default only while the player has not picked one themselves
+        static void touchDefaults(bool touchMode)
+        {
+            if (touchMode && !G.settings.qualityChosen) G.settings.quality = "low";
+            if (touchMode && !G.settings.shadowsChosen) G.settings.shadows = false;
         }
 
         void applyRenderQuality(bool touchMode)
@@ -85,23 +103,124 @@ namespace Inkwave
             }
         }
 
+        // settings.fpsCap: 0 = match the display (main.js: requestAnimationFrame pacing), else 60 / 30
+        void applyFrameCap()
+        {
+            int cap = G.settings.fpsCap;
+            if (cap <= 0)
+            {
+                int hz = Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value);
+                cap = hz >= 30 ? hz : 60;
+            }
+            Application.targetFrameRate = autopilot ? 60 : cap;
+        }
+
+        // A setting changed in the menus (key, or null after RESET TO DEFAULTS): apply what can change live; quality, AO,
+        // bloom and the paint atlas size follow on the next stage load, as in the web build.
+        public void applySettings(string key)
+        {
+            var s = G.settings;
+            bool touchMode = TouchControls.shouldUseTouch(s);
+            if (key == null || key == "touchControls" || key == "quality" || key == "shadows")
+            {
+                touchDefaults(touchMode);
+                G.input.setTouchMode(touchMode);
+                G.quality = Config.rendererQuality(s, touchMode);
+                applyRenderQuality(touchMode);
+                if (sun != null) sun.shadows = s.shadows ? LightShadows.Soft : LightShadows.None;
+            }
+            if (key == null || key == "master" || key == "music" || key == "sfx") (G.audio as AudioSystem)?.applySettings(s);
+            if (key == null || key == "fpsCap") applyFrameCap();
+            if (key == null || key == "touchScale" || key == "touchOpacity" || key == "leftHanded" || key == "touchControls") touch?.applySettings();
+            if (key == null || key == "colorblind") { if (G.match != null && (G.match.attract || G.mode != "match")) setPalette(pickPalette()); }
+        }
+
         void Start()
         {
             applyEditorPlayPick();
-            buildStage();
-            startMatch();
+            if (autopilot || directPlay)
+            {
+                // smoke runs and the editor's Inkwave ▸ Play pick go straight into a match (no menus)
+                buildStage();
+                startMatch();
+                return;
+            }
+            StartCoroutine(boot());
         }
 
-        // editor Play mode only (Inkwave ▸ Play ▸ …, Editor/PlayLaunch.cs): the stage / time picked there; smoke runs keep
-        // their own -smoketest-map / -smoketest-time
+        // editor Play mode only (Inkwave ▸ Play ▸ …, Editor/PlayLaunch.cs): the stage / time picked there, straight into a
+        // match; smoke runs keep their own -smoketest-map / -smoketest-time
         void applyEditorPlayPick()
         {
 #if UNITY_EDITOR
-            if (autopilot) return;
+            if (autopilot || menuWalk) return;
+            if (!UnityEditor.SessionState.GetBool("inkwave.play.direct", false)) return;
+            UnityEditor.SessionState.EraseBool("inkwave.play.direct");
             string m = UnityEditor.EditorPrefs.GetString("inkwave.play.map", ""), t = UnityEditor.EditorPrefs.GetString("inkwave.play.time", "");
             if (m != "") startMap = m;
             if (t == "day" || t == "dusk") stageTime = t;
+            directPlay = true;
 #endif
+        }
+
+        // ------------------------------------------------------------------ boot → title (main.js boot + _startAttract)
+        IEnumerator boot()
+        {
+            menus = MenuSystem.create();
+            registerScreens();
+            menus.onScreen = onScreen;
+            menus.showLoading("WARMING UP…");
+            yield return null; yield return null;
+            startMap = G.profile.lastMap; stageTime = G.profile.lastTime;
+            menus.setLoading(0.15f, "BUILDING THE STAGE…");
+            yield return null;
+            buildStage();
+            menus.setLoading(0.6f, "MIXING THE INK…");
+            yield return null;
+            // the sounds a match needs, loaded a slice per frame (each first play would otherwise read its clip mid-frame)
+            var names = new List<string>((G.audio as AudioSystem)?.allNames ?? new string[0]);
+            for (int i = 0; i < names.Count; i += 24)
+            {
+                (G.audio as AudioSystem)?.preload(names.GetRange(i, Mathf.Min(24, names.Count - i)));
+                menus.setLoading(0.6f + 0.35f * i / Mathf.Max(1, names.Count));
+                yield return null;
+            }
+            startAttract();
+            menus.setLoading(1, "READY!");
+            yield return null;
+            menus.hideLoading();
+            menus.show("title");
+        }
+
+        void registerScreens()
+        {
+            menus.register("title", () => new TitleScreen());
+            menus.register("main", () => new MainScreen());
+            menus.register("mode", () => new ModeScreen());
+            menus.register("setup", () => new SetupScreen());
+            menus.register("loadout", () => new LoadoutScreen());
+            menus.register("settings", () => new SettingsScreen());
+            menus.register("howto", () => new HowToScreen());
+            menus.register("credits", () => new CreditsScreen());
+            menus.register("pause", () => new PauseScreen());
+            menus.register("results", () => new ResultsScreen());
+        }
+
+        // main.js menus.onShow: the menu songs (title on the title screen, the lobby tune elsewhere); the HUD hides in menus
+        void onScreen(string s)
+        {
+            if (G.mode == "menu" && s != null && s != "pause")
+            {
+                string t = s == "title" ? "title" : s == "results" ? musicTrack : "menu";
+                if (t != null && t != musicTrack) playMusic(t);
+            }
+            if (hud != null) hud.setVisible(G.mode == "match" && G.match != null && !G.match.attract && s != "results");
+        }
+
+        void playMusic(string t, float fade = 1.2f)
+        {
+            musicTrack = t;
+            if (t == null) G.music?.stop(fade); else G.music?.play(t, fade);
         }
 
         // ------------------------------------------------------------------ stage
@@ -119,12 +238,13 @@ namespace Inkwave
             bool texlib = Texlib.bind(q, G.input.touch.active);
             levelView = new LevelView(level, G.paint, q.id != "low", layout.id, texlib);
             G.nav = new NavGraph(level, G.physics);
-            setPalette(G.settings.colorblind ? Config.COLORBLIND_PALETTE : Config.TEAM_PALETTES[(int)(random() * Config.TEAM_PALETTES.Length)]);
+            setPalette(pickPalette());
             G.projectiles = new Projectiles();
             G.subs = new SubSystem();
             G.specials = new SpecialSystem();
             G.rig = new CameraRig();
             buildEnvironment(layout.id);
+            stageBuilt = true;
             Debug.Log($"[Inkwave] stage {layout.id}: layout {level.layoutHash ?? "-"}, AO {(levelView.lightmap != null ? "on" : "off")}, texlib {(texlib ? Texlib.size.ToString() : "off")}, {level.blocks.Count} blocks, {level.renderTris} tris, atlas {G.paint.size} @ {G.paint.ppm:0.0} ppm, nav {G.nav.validIds.Count}/{G.nav.nodes.Count} nodes");
         }
 
@@ -166,6 +286,9 @@ namespace Inkwave
             sea.AddComponent<MeshRenderer>().sharedMaterial = new Material(Shader.Find("Inkwave/Debug/VertexColorLit"));
         }
 
+        // main.js _pickPalette: colour-blind settings force the safe pair, else a random palette per match
+        static TeamPalette pickPalette() => G.settings.colorblind ? Config.COLORBLIND_PALETTE : Config.TEAM_PALETTES[(int)(random() * Config.TEAM_PALETTES.Length)];
+
         public void setPalette(TeamPalette p)
         {
             palette = p;
@@ -176,6 +299,7 @@ namespace Inkwave
             G.projectiles?.refreshColors();
             G.subs?.refreshColors();
             foreach (var a in G.actors) a.character.setColor(G.teamColors[a.team]);
+            UiTheme.setAccent(G.teamColors[0], G.teamColors[1]);   // main.js _applyAccent: the menus follow the palette
         }
 
         // everything buildStage made for the current stage (main.js rebuilds the world when a match picks another stage)
@@ -188,26 +312,83 @@ namespace Inkwave
             if (stageDressing != null) Destroy(stageDressing);
             stageDressing = null;
             StageEnvironment.dispose();
+            stageBuilt = false;
             StartCoroutine(unloadSoon());
         }
 
         // the old stage's Resources (textures, geometry / cube bytes) go once nothing points at them any more: a frame
         // later, when the Destroy calls above have run
-        System.Collections.IEnumerator unloadSoon()
+        IEnumerator unloadSoon()
         {
             yield return null;
             yield return Resources.UnloadUnusedAssets();
             System.GC.Collect();
         }
 
+        void clearWorld()
+        {
+            G.match?.dispose(); G.match = null;
+            G.paint.clear();
+            G.projectiles.clear();
+            G.subs.clear();
+            G.specials.clear();
+        }
+
+        // ------------------------------------------------------------------ attract mode (main.js _startAttract / _updateAttract)
+        float attractT, shotT; int shotIdx; Actor attractFollow;
+
+        void startAttract()
+        {
+            clearWorld();
+            G.rig.dioFlip = false;
+            var m = new Match(new MatchOpts { attract = true, duration = 99999, difficulty = "normal", input = G.input, rig = G.rig });
+            G.match = m;
+            m.setup(); m.start();
+            foreach (var a in m.actors) a.respawnTimer = 0;
+            attractT = 0; shotT = 0; shotIdx = 0;
+            attractShot();
+            G.mode = "menu";
+            hud?.setVisible(false);
+        }
+
+        void attractShot()
+        {
+            string[] shots = { "orbit", "follow", "orbit2", "follow" };
+            string s = shots[shotIdx++ % shots.Length];
+            shotT = s.StartsWith("follow") ? 7 : 10;
+            if (s == "orbit") G.rig.orbit(new Vector3(0, 1, 0), 34, 17, 0.05f, random() * 6);
+            else if (s == "orbit2") G.rig.orbit(new Vector3(0, 2, -8), 18, 7, -0.07f, random() * 6);
+            else
+            {
+                var alive = G.match.actors.FindAll(a => a.alive);
+                var a = alive.Count > 0 ? alive[(int)(random() * alive.Count)] : null;
+                if (a != null) { G.rig.follow(a, true); G.rig.yaw = a.yaw; G.rig.pitch = -0.28f; attractFollow = a; }
+            }
+        }
+
+        void updateAttract(float dt)
+        {
+            attractT += dt; shotT -= dt;
+            if (menus != null && menus.current == "title") { if (G.rig.mode != "orbit") G.rig.orbit(new Vector3(0, 1, 0), 34, 17, 0.05f, 0); }
+            else if (shotT <= 0) attractShot();
+            if (G.rig.mode == "follow" && attractFollow != null)
+            {
+                var a = attractFollow;
+                if (!a.alive) shotT = Mathf.Min(shotT, 0.5f);
+                G.rig.yaw += (Mathf.Repeat(a.yaw - G.rig.yaw + Mathf.PI * 3, Mathf.PI * 2) - Mathf.PI) * (1 - Mathf.Exp(-2 * dt));
+            }
+            var cov = G.paint.coverage();
+            if (attractT > 110 || cov.x + cov.y > 0.72f) { setPalette(pickPalette()); startAttract(); }
+        }
+
         // ------------------------------------------------------------------ match
         int matchN;
 
+        // smoke runs / editor direct play: the match the command line asks for (the Task 9 stage × time rotation stays for
+        // -smoketest-rotate, which exercises the teardown)
         public void startMatch()
         {
-            // TEMPORARY (until the menus, Task 14; Task 9 step 1): every new match moves on to the next stage in Config.MAPS
-            // order and flips the time of day, so the 7 stages × day / dusk all come round within 14 matches on the phone
-            if (matchN++ > 0 && (!autopilot || rotateInAutopilot))
+            if (matchN++ > 0 && autopilot && rotateInAutopilot)
             {
                 int i = System.Array.FindIndex(Config.MAPS, d => d.id == startMap);
                 string next = Config.MAPS[(i + 1) % Config.MAPS.Length].id, time = stageTime == "day" ? "dusk" : "day";
@@ -218,28 +399,114 @@ namespace Inkwave
                     buildStage();
                 }
             }
-            G.match?.dispose();
-            G.paint.clear();
-            G.projectiles.clear();
-            G.subs.clear();
-            G.specials.clear();
+            beginMatch(new MatchSetup { mode = "turf", map = startMap, time = stageTime, difficulty = G.settings.difficulty, duration = matchSeconds > 0 ? matchSeconds : G.settings.matchLength },
+                startWeapon != null && Config.WEAPONS.ContainsKey(startWeapon) ? startWeapon : "shooter", startSub, startSpecial);
+        }
+
+        // the stage select / loadout / play again (main.js startMatch): loading overlay, (re)build the stage if it changed,
+        // then the match with the profile's loadout
+        public void startMatch(MatchSetup s)
+        {
+            if (s == null) return;
+            StartCoroutine(startRoutine(s));
+        }
+
+        IEnumerator startRoutine(MatchSetup s)
+        {
+            menus?.show(null);
+            menus?.showLoading(s.practice ? "SETTING UP PRACTICE…" : "LOADING STAGE…");
+            playMusic(null, 0.3f);
+            (G.audio as AudioSystem)?.stopAll(0.2f);
+            G.music?.unduck();
+            yield return null; yield return null;
+            if (!stageBuilt || s.map != startMap || s.time != stageTime)
+            {
+                startMap = s.map; stageTime = s.time;
+                if (stageBuilt) { teardownStage(); yield return null; }
+                menus?.setLoading(0.3f, "BUILDING THE STAGE…");
+                yield return null;
+                buildStage();
+            }
+            else setPalette(pickPalette());
+            menus?.setLoading(0.9f, "READY?");
+            yield return null;
+            var p = G.profile;
+            beginMatch(s, p.weapon, p.subId, p.specialId);
+            menus?.hideLoading();
+        }
+
+        void beginMatch(MatchSetup s, string weapon, string sub, string special)
+        {
+            clearWorld();
+            lastSetup = s;
+            resultsT = -1;
             var m = new Match(new MatchOpts
             {
-                duration = matchSeconds > 0 ? matchSeconds : G.settings.matchLength,
-                difficulty = G.settings.difficulty,
+                duration = s.practice ? 99999 : autopilot ? s.duration : Mathf.Min(MATCH.maxDuration, s.duration > 0 ? s.duration : MATCH.defaultDuration),
+                difficulty = s.difficulty ?? G.settings.difficulty,
+                playerName = autopilot ? "You" : G.profile.name,
                 autopilot = autopilot,
-                weapon = startWeapon != null && Config.WEAPONS.ContainsKey(startWeapon) ? startWeapon : "shooter",
-                sub = startSub,
-                special = startSpecial,
+                practice = s.practice,
+                weapon = weapon,
+                sub = sub,
+                special = special,
                 input = G.input, rig = G.rig,
             });
             G.match = m;
             m.setup();
             wireEvents();
             if (hud == null) hud = HudLite.create();
+            hud.setVisible(true);
+            hud.hideResults();
             G.mode = "match";
             m.start();
+            if (s.practice) { G.rig.follow(m.local, true); playMusic("battle"); }
         }
+
+        public void playAgain() { if (lastSetup != null) startMatch(lastSetup); }
+
+        // pause (touch II button, Android back, app backgrounded): main.js _pause → the pause menu, music ducked, the
+        // world's sounds held
+        public void pauseMatch()
+        {
+            var m = G.match;
+            if (menus == null || m == null || m.attract || G.mode != "match" || m.paused || m.state == "judge") return;
+            m.paused = true;
+            touch?.releaseAll();
+            G.input.exitLock();
+            AudioListener.pause = true;
+            G.music?.duck(0.5f, 99);
+            G.audio?.play("ui_click");
+            menus.show("pause");
+        }
+
+        public void resumeMatch()
+        {
+            var m = G.match;
+            menus?.show(null);
+            if (m == null) return;
+            m.paused = false;
+            AudioListener.pause = false;
+            G.music?.unduck();
+        }
+
+        // quit from the pause menu / leave the results: back to the menus over a fresh attract match on this stage
+        public void quitMatch() => toMenu("main");
+
+        public void toMenu(string screen)
+        {
+            AudioListener.pause = false;
+            G.music?.unduck();
+            (G.audio as AudioSystem)?.stopAll(0.2f);
+            musicTrack = null;
+            hud?.setVisible(false);
+            hud?.hideSplatted();
+            startAttract();
+            menus?.show(screen);
+        }
+
+        void OnApplicationPause(bool paused) { if (paused) pauseMatch(); }
+        void OnApplicationFocus(bool focus) { if (!focus && !autopilot && Application.isMobilePlatform) pauseMatch(); }
 
         void wireEvents()
         {
@@ -254,6 +521,7 @@ namespace Inkwave
                 {
                     hud?.showSplatted(attacker != null ? attacker.name : e.cause == "water" ? null : "enemy ink");
                     G.rig.spectateFrom(attacker != null && attacker.alive ? attacker : null, victim.pos, victim.pos);
+                    Haptics.buzz(90);
                 }
                 else if (m.local != null && victim.team == m.local.team) hud?.feed($"{victim.name} was splatted{(attacker != null ? " by " + attacker.name : "")}", G.teamColors[victim.enemyTeam]);
                 else if (attacker != null && m.local != null && attacker.team == m.local.team) hud?.feed($"{attacker.name} splatted {victim.name}", G.teamColors[attacker.team]);
@@ -263,18 +531,56 @@ namespace Inkwave
                 var actor = e.actor as Actor;
                 if (actor != null && actor.isLocal) { hud?.hideSplatted(); G.rig.follow(actor, true); G.rig.yaw = actor.yaw; G.rig.pitch = -0.12f; }
             }));
-            unsubs.Add(on("shake", e => { if (G.match != null && !G.match.attract) G.rig.addShake(e.amount, e.pos == Vector3.zero ? (Vector3?)null : e.pos); }));
+            // settings.cameraShake scales every shake (ui: Camera shake)
+            unsubs.Add(on("shake", e => { if (G.match != null && !G.match.attract) G.rig.addShake(e.amount * G.settings.cameraShake, e.pos == Vector3.zero ? (Vector3?)null : e.pos); }));
             unsubs.Add(on("recoil", e => { if (G.match != null && !G.match.attract) G.rig.recoil(e.amount); }));
-            unsubs.Add(on("match:count", e => hud?.countdown(e.n)));
+            unsubs.Add(on("match:count", e => { hud?.countdown(e.n); G.audio?.play("final_count"); }));
+            unsubs.Add(on("match:oneminute", e => { if (G.match == null || G.match.attract) return; hud?.banner("1 MINUTE LEFT!"); G.audio?.play("one_minute"); playMusic("battle_final"); }));
             unsubs.Add(on("match:state", e =>
             {
                 var m = e.match as Match;
                 if (m == null || m.attract || m != G.match) return;
-                if (e.state == "intro") intro();
-                if (e.state == "playing") { hud?.banner("GO!"); if (m.local != null) G.rig.follow(m.local, true); }
-                if (e.state == "finish") { hud?.banner("TIME!"); G.rig.overview(); }
-                if (e.state == "judge") hud?.showResults(m.result);
+                if (e.state == "intro") { intro(); G.audio?.play("ready"); }
+                if (e.state == "playing")
+                {
+                    if (!m.practice) { hud?.banner("GO!"); G.audio?.play("go_horn"); }
+                    playMusic("battle");
+                    if (m.local != null) G.rig.follow(m.local, true);
+                }
+                if (e.state == "finish")
+                {
+                    hud?.banner("TIME!");
+                    G.audio?.play("times_up");
+                    if (musicTrack != "battle_final") playMusic(null, 0.4f);
+                    G.rig.overview();
+                }
+                if (e.state == "judge") judge(m);
             }));
+        }
+
+        // main.js _judge: the drum roll + reveal on the HUD, the fanfare, the results song 2.6 s later, then the results
+        void judge(Match m)
+        {
+            hud?.showResults(m.result);
+            G.audio?.play("judge_drumroll");
+            var loc = m.local;
+            bool won = loc != null && m.result != null && m.result.winner == loc.team;
+            var sum = new MatchSummary { won = won, practice = m.practice, coverage = m.result?.coverage ?? Vector2.zero, map = startMap, time = stageTime };
+            foreach (var a in m.actors)
+                sum.players.Add(new MatchSummary.PlayerLine { name = a.name, weapon = a.weapon.id, team = a.team, turf = a.stats.turf, splats = a.stats.splats, deaths = a.stats.deaths, local = a.isLocal });
+            if (loc != null && !autopilot) sum.xp = G.profile.award(won, loc.stats.turf, loc.stats.splats);
+            ResultsScreen.data = sum;
+            StartCoroutine(judgeSounds(won));
+            resultsT = autopilot ? -1 : 5.2f;
+        }
+
+        IEnumerator judgeSounds(bool won)
+        {
+            yield return new WaitForSeconds(3.0f);
+            G.audio?.play("judge_reveal");
+            G.audio?.play(won ? "victory_fanfare" : "defeat_jingle");
+            yield return new WaitForSeconds(2.6f);
+            if (G.match != null && G.match.state == "judge") playMusic(won ? "results_win" : "results_lose");
         }
 
         void intro()
@@ -295,6 +601,89 @@ namespace Inkwave
             hud?.banner("READY?");
         }
 
+        // ------------------------------------------------------------------ audio wiring (main.js _bindEvents → audio)
+        float lastHitSnd, lastHurtSnd;
+        readonly Dictionary<object, float> formT = new Dictionary<object, float>();
+
+        void bindAudioEvents()
+        {
+            on("hit", e =>
+            {
+                if (G.match == null || G.match.attract) return;
+                if (e.attacker is Actor a && a.isLocal && G.time - lastHitSnd > 0.06f) { lastHitSnd = G.time; G.audio?.play("hit_marker", new AudioOpts { volume = 0.6f }); }
+            });
+            on("damage", e =>
+            {
+                if (G.match == null || G.match.attract || !(e.victim is Actor v) || !v.isLocal) return;
+                if (G.time - lastHurtSnd > 0.25f) { lastHurtSnd = G.time; G.audio?.play("hurt", new AudioOpts { volume = 0.7f }); }
+                if (e.amount >= 40) { G.rig.addShake(Mathf.Clamp((e.amount - 30) / 220, 0, 0.4f) * G.settings.cameraShake); Haptics.buzz(35); }
+            });
+            on("actor:form", e => { if (e.actor != null) formT[e.actor] = G.time; });
+            on("actor:dive", e =>
+            {
+                if (!(e.actor is Actor a) || G.match == null || G.match.attract) return;
+                if (formT.TryGetValue(a, out var ft) && G.time - ft < 0.2f) return;
+                bool near = a.isLocal || (a.pos - G.camPos).sqrMagnitude < 18 * 18;
+                if (near) G.audio?.play("swim_splash", new AudioOpts { pos = a.isLocal ? (Vector3?)null : a.pos, volume = (a.isLocal ? 0.5f : 0.32f) * Mathf.Min(1, 0.55f + e.speed / 16) });
+            });
+            on("splatted", e =>
+            {
+                var m = G.match; if (m == null || m.attract) return;
+                var victim = e.victim as Actor; var attacker = e.attacker as Actor;
+                if (attacker != null && attacker.isLocal) G.audio?.play("splat_enemy", new AudioOpts { volume = 0.9f });
+                else if (victim != null && victim.isLocal) { G.audio?.play("splatted_self"); G.music?.duck(0.45f, 2.2f); }
+                else if (victim != null && m.local != null && victim.team == m.local.team) G.audio?.play("ally_splatted", new AudioOpts { volume = 0.5f });
+            });
+            on("special:ready", e => { if (e.actor is Actor a && a.isLocal && G.match != null && !G.match.attract) G.audio?.play("special_ready"); });
+            on("special:use", e => { if (e.actor is Actor a && a.isLocal && G.match != null && !G.match.attract && Config.SPECIALS.TryGetValue(e.id ?? "", out var sp)) hud?.banner(sp.name.ToUpperInvariant() + "!"); });
+            // footsteps (character animation → 'actor:footstep'): surface-aware, only for actors near the camera
+            on("actor:footstep", e =>
+            {
+                if (!(e.actor is Actor a) || !a.alive || a.form == "squid") return;
+                var p = e.pos == Vector3.zero ? a.pos : e.pos;
+                if (!a.isLocal && (G.camPos - p).sqrMagnitude > 18 * 18) return;
+                string name = e.surface == 1 ? "step_ink" : e.surface == 2 ? "step_enemy" : "step_dry";
+                float vol = (a.isLocal ? 0.7f : 0.45f) * Mathf.Min(1, 0.45f + e.speed / 8);
+                G.audio?.play(name, new AudioOpts { pos = a.isLocal ? (Vector3?)null : p, volume = vol });
+            });
+        }
+
+        // harbour soundscape (main.js _updateAmbience): continuous sea wash + occasional gull cries out over the water;
+        // the marina adds rigging clinks in the gusts and now and then a ship's horn
+        AudioLoop amb; float gullT = 4, gustT = 2, clinkT, hornT = 33; int clinks;
+        void updateAmbience(float dt)
+        {
+            if (G.audio == null || G.level == null) return;
+            amb ??= G.audio.loop("harbor_ambience", new AudioOpts { volume = 0.55f });
+            gullT -= dt;
+            var B = G.level.bounds;
+            if (gullT <= 0)
+            {
+                gullT = 7 + random() * 12;
+                float a = random() * Mathf.PI * 2;
+                var p = new Vector3(Mathf.Cos(a) * (B.maxX + 25), 12 + random() * 8, Mathf.Sin(a) * (B.maxZ + 20));
+                G.audio.play("gull", new AudioOpts { pos = p, volume = 0.6f + random() * 0.4f, pitch = 0.9f + random() * 0.25f });
+            }
+            if (G.level.layout?.id == "halyard")
+            {
+                gustT -= dt;
+                if (gustT <= 0) { gustT = 2.5f + random() * 4; clinks = 2 + (int)(random() * 4); clinkT = 0; }
+                if (clinks > 0 && (clinkT -= dt) <= 0)
+                {
+                    clinks--; clinkT = 0.12f + random() * 0.45f;
+                    float s = random() < 0.5f ? -1 : 1;
+                    var p = new Vector3(s * (27 + random() * 14), 8 + random() * 4, (random() * 2 - 1) * 40);
+                    G.audio.play("halyard_clink", new AudioOpts { pos = p, volume = 0.5f + random() * 0.5f, pitch = 0.85f + random() * 0.35f });
+                }
+                hornT -= dt;
+                if (hornT <= 0)
+                {
+                    hornT = 55 + random() * 30;
+                    G.audio.play("ferry_horn", new AudioOpts { pos = new Vector3((random() < 0.5f ? -1 : 1) * 95, 8, (random() * 2 - 1) * 70), volume = 0.8f });
+                }
+            }
+        }
+
         // ------------------------------------------------------------------ loop (main.js _frame)
         void Update()
         {
@@ -309,18 +698,28 @@ namespace Inkwave
             inp.pollTouch();
             inp.updateRumble();
             var m = G.match;
-            touch.update(G.mode == "match" && m != null && !(hud?.menuOpen ?? false));
-            if (m != null)
+            bool menuUp = menus != null && menus.visible;
+            touch.update(G.mode == "match" && m != null && !m.attract && !menuUp && !(hud?.menuOpen ?? false));
+            if (m != null && G.level != null && G.paint != null)
             {
-                // desktop: click to capture the mouse, Escape to release it
-                if (!inp.touch.active && !inp.locked && UnityEngine.InputSystem.Mouse.current?.leftButton.wasPressedThisFrame == true && m.state == "playing") inp.requestLock();
-                if (inp.wasPressed("Escape")) inp.exitLock();
+                // Android back (= Escape) in a live match opens the pause menu; desktop: click captures the mouse
+                if (G.mode == "match" && !m.attract && !menuUp && inp.wasPressed("Escape") && !autopilot && Time.frameCount != menus?.lastChangeFrame) { pauseMatch(); }
+                else if (!inp.touch.active && !inp.locked && G.mode == "match" && !menuUp && UnityEngine.InputSystem.Mouse.current?.leftButton.wasPressedThisFrame == true && m.state == "playing") inp.requestLock();
+                if (inp.wasPressed("Escape") && menuUp) inp.exitLock();
                 m.updateController(dt);
                 int sub = dt > 1 / 45f ? 2 : 1;   // substep physics on slow frames
                 for (int i = 0; i < sub; i++) m.update(dt / sub);
                 if (!m.paused) { G.projectiles.update(dt); G.subs.update(dt); G.specials.update(dt); }
-                if (m.state == "playing" && m.local != null && m.local.alive && G.rig.mode != "follow" && G.rig.mode != "path") G.rig.follow(m.local, true);
+                if (m.attract) updateAttract(dt);
+                else if (m.state == "playing" && m.local != null && m.local.alive && G.rig.mode != "follow" && G.rig.mode != "path") G.rig.follow(m.local, true);
             }
+            if (resultsT > 0 && m != null && !m.attract && m.state == "judge")
+            {
+                resultsT -= Time.unscaledDeltaTime;
+                if (resultsT <= 0 && menus != null) { G.mode = "menu"; hud?.setVisible(false); menus.show("results"); }
+            }
+            // between a teardown and the next build (stage change from the stage select) there is no world to draw
+            if (G.level == null || G.paint == null || levelView == null) { inp.endFrame(); return; }
             G.fx.update(dt);
             // map diorama: held map key during live play (or while waiting to respawn) swoops the view overhead
             G.rig.setMap(m != null && !m.attract && !m.paused && m.state == "playing" && (m.controller?.mapHeld ?? false));
@@ -338,7 +737,8 @@ namespace Inkwave
             G.paint.setView(G.camPos);
             G.paint.flush(dt);
             levelView.update(G.paint);
-            hud?.update(dt, m, fps);
+            if (G.mode == "match" && m != null && !m.attract) hud?.update(dt, m, fps);
+            updateAmbience(dt);
             inp.endFrame();
         }
 
@@ -351,5 +751,38 @@ namespace Inkwave
             touch?.dispose();
             StageEnvironment.dispose();
         }
+    }
+
+    // Phone vibration (settings.rumble scales it; 0 = off). Android: the Vibrator service with a duration, which the
+    // VIBRATE permission covers (Handheld.Vibrate is referenced so the build adds it); elsewhere nothing.
+    public static class Haptics
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        static AndroidJavaObject vib;
+        static bool tried;
+#endif
+        public static void buzz(int ms)
+        {
+            float k = G.settings?.rumble ?? 0;
+            if (k <= 0.01f || GameMain.autopilot) return;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                if (!tried)
+                {
+                    tried = true;
+                    using var up = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                    var act = up.GetStatic<AndroidJavaObject>("currentActivity");
+                    vib = act?.Call<AndroidJavaObject>("getSystemService", "vibrator");
+                }
+                vib?.Call("vibrate", (long)Mathf.Max(10, ms * k));
+            }
+            catch (System.Exception) { vib = null; }
+#endif
+        }
+#if UNITY_ANDROID
+        // never called: makes the build add android.permission.VIBRATE
+        static void permissionAnchor() => Handheld.Vibrate();
+#endif
     }
 }

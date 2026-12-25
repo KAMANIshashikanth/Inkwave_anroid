@@ -740,16 +740,28 @@ namespace Inkwave
         public string touchControls = "auto";   // on-screen controls: 'auto' (decide by device) | 'on' | 'off'
         public float touchSensitivity = 1.0f;   // touch look multiplier 0.2..3
         public bool touchInvertY = false;       // kept separate from invertY: the natural touch mapping is usually the opposite
+        // Color Splash additions for the phone (not in the JS DEFAULT_SETTINGS): the on-screen buttons' size and opacity, and
+        // a mirrored layout for left-handed players (buttons bottom-left, the movement stick on the right)
+        public float touchScale = 1.0f;         // 0.8..1.3 × the step unit
+        public float touchOpacity = 1.0f;       // 0.3..1
+        public bool leftHanded = false;
 
-        const string KEY = "inkwave.settings";
+        // Task 14: 'colorsplash.settings' (the M1–M5 builds wrote 'inkwave.settings'; read once as a fallback)
+        const string KEY = "colorsplash.settings", OLD_KEY = "inkwave.settings";
 
         public static Settings load()
         {
             var json = UnityEngine.PlayerPrefs.GetString(KEY, "");
-            if (string.IsNullOrEmpty(json)) return new Settings();
-            try { return UnityEngine.JsonUtility.FromJson<Settings>(json) ?? new Settings(); }
-            catch { return new Settings(); }
+            if (string.IsNullOrEmpty(json)) json = UnityEngine.PlayerPrefs.GetString(OLD_KEY, "");
+            var s = new Settings();
+            if (string.IsNullOrEmpty(json)) return s;
+            // overwrite onto the defaults: keys missing from an older save keep DEFAULT_SETTINGS' values
+            try { UnityEngine.JsonUtility.FromJsonOverwrite(json, s); }
+            catch { s = new Settings(); }
+            return s;
         }
+
+        public Settings Clone() => (Settings)MemberwiseClone();
 
         public void save()
         {

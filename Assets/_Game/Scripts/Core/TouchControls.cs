@@ -80,6 +80,8 @@ namespace Inkwave
         bool portrait;
         float dpScale = 1;
         Vector2Int lastScreen;
+        bool mirrored;
+        float opacity => Mathf.Clamp(G.settings?.touchOpacity ?? 1, 0.3f, 1f);
 
         Canvas canvas;
         RectTransform stick, knob;
@@ -144,6 +146,15 @@ namespace Inkwave
             layout();
         }
 
+        // settings changed (button size / opacity / left-handed): re-lay the cluster
+        public void applySettings()
+        {
+            if (canvas == null) return;
+            releaseAll();
+            layout();
+            if (enabled) layerGroup.alpha = opacity;
+        }
+
         public void dispose()
         {
             releaseAll();
@@ -160,11 +171,13 @@ namespace Inkwave
             portrait = h > w;
             // Step unit: driven by the short edge so the cluster keeps its proportions in landscape.
             u = Mathf.Max(TOUCH.minStep, Mathf.Min(TOUCH.maxStep, Mathf.Min(w, h) * TOUCH.stepFrac));
+            u *= Mathf.Clamp(G.settings?.touchScale ?? 1, 0.8f, 1.3f);   // settings: button size (Color Splash addition)
+            mirrored = G.settings?.leftHanded ?? false;
             stickR = u * TOUCH.stickR;
             float m = Mathf.Max(u * TOUCH.edgeSteps, TOUCH.edgeMin);   // absolute floor: the gesture-nav strip is fixed in dp, not in steps
             foreach (var b in buttons)
             {
-                b.cx = w - m - b.ux * u;
+                b.cx = mirrored ? m + b.ux * u : w - m - b.ux * u;   // left-handed: the cluster mirrors to the bottom-left
                 b.cy = b.top ? m + b.uy * u : h - m - b.uy * u;
                 b.r = b.ur * u;
                 place(b.rt, b.cx, b.cy, b.r);
@@ -213,7 +226,7 @@ namespace Inkwave
                 return;
             }
             float w = Screen.width / dpScale, h = Screen.height / dpScale;
-            bool inLeft = x < w * MOVE_ZONE && y > h * TOUCH.topGuard;
+            bool inLeft = (mirrored ? x > w * (1 - MOVE_ZONE) : x < w * MOVE_ZONE) && y > h * TOUCH.topGuard;   // (left-handed: the stick zone is on the right)
             if (inLeft && moveId == null)
             {
                 roles[id] = "move";
@@ -351,7 +364,7 @@ namespace Inkwave
             if (live != enabled)
             {
                 enabled = live;
-                layerGroup.alpha = live ? 1 : 0;
+                layerGroup.alpha = live ? opacity : 0;
                 releaseAll();
                 if (!live) clearMap();   // otherwise the map latch survives and springs open on the next match
             }
