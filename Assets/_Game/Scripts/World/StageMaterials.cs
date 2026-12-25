@@ -34,7 +34,15 @@ namespace Inkwave.World
         {
             if (m.type == "MeshDepthMaterial" || m.type == "MeshDistanceMaterial") return null;
             if (m.type == "ShaderMaterial" && m.name == "Sea" && Shader.Find("Inkwave/Env/Sea") != null)
-                return new Material(Shader.Find("Inkwave/Env/Sea")) { name = "stage:sea" };   // env globals: StageEnvironment
+            {
+                var sea = new Material(Shader.Find("Inkwave/Env/Sea")) { name = "stage:sea" };   // env globals: StageEnvironment
+                // marina stages (layout.water = 'marina'): GLSL_SEA_MARINA
+                if (m.defineList != null && System.Array.IndexOf(m.defineList, "MARINA") >= 0) sea.EnableKeyword("MARINA");
+                return sea;
+            }
+            // marina waterline strips (environment.js STRIP_VERT / STRIP_FRAG): caustics + hull wet band, blend (ONE, SRC_ALPHA)
+            if (m.type == "ShaderMaterial" && m.name == "Waterline" && Shader.Find("Inkwave/Env/Waterline") != null)
+                return new Material(Shader.Find("Inkwave/Env/Waterline")) { name = "stage:waterline", renderQueue = (int)RenderQueue.Transparent + o.renderOrder };
             if (m.type == "ShaderMaterial" && o.name == "LighthouseBeam" && m.uniforms?.uCol != null && m.uniforms.uCol.Length >= 3 && Shader.Find("Inkwave/Env/LighthouseBeam") != null)
             {
                 var b = new Material(Shader.Find("Inkwave/Env/LighthouseBeam")) { name = "stage:lighthouse-beam", renderQueue = (int)RenderQueue.Transparent + o.renderOrder };

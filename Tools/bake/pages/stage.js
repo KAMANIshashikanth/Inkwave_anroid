@@ -10,7 +10,9 @@
 //   Resources/Stages/<id>/<time>.sky.bytes  the sky (dome + clouds) as a 6-face RGBA half-float cubemap (+X −X +Y −Y +Z −Z,
 //                                         three's cube camera conventions, faces as rendered); <time>.env.bytes the same for
 //                                         the sky copy three's image-based light (PMREM) is made from (no sun disk)
-//   Resources/Stages/<id>/deck.bytes      the sea's deck distance field (R16F, json deckField: w × h)
+//   Resources/Stages/<id>/deck.bytes      the sea's deck distance field (R16F; RG16F on marina stages: + the hull union)
+//   Resources/Stages/<id>/<time>.clouds.bytes, <time>.far.bytes   marina only: the cloud panorama (RGBA16F) and the
+//                                         far-reflection cube (RGBA16F, faces +x −x +y −y +z −z)
 // IWS1 = IWK1's layout (Tools/bake/iwk.mjs) with 32-bit indices when flags & 2, colour in the Color channel (UNorm8×4)
 // and any extra attribute in the next free TexCoord (named in the json).
 import * as THREE from 'three';
@@ -40,6 +42,12 @@ const footprint = (level) => level.blocks.filter((b) => (b.aligned || Math.abs(b
 const VA = { Position: 0, Normal: 1, Color: 3, TexCoord0: 4 };
 const F32 = 0, F16 = 1, UN8 = 2;
 const _f = new Float32Array(1), _u = new Uint32Array(_f.buffer);
+function fromHalf(h) {
+  const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 0x1f, m = h & 0x3ff;
+  if (e === 0) return s * m * 2 ** -24;
+  if (e === 31) return m ? NaN : s * Infinity;
+  return s * (1 + m / 1024) * 2 ** (e - 15);
+}
 function toHalf(v) {
   _f[0] = v; const x = _u[0];
   const s = (x >>> 16) & 0x8000; let e = ((x >>> 23) & 0xff) - 127 + 15; let m = x & 0x7fffff;
@@ -223,6 +231,8 @@ try {
   for (const o of list) {
     if (!o.isMesh) { console.warn('skipped', o.type, path(o)); continue; }
     if (isSky(o, env)) continue;   // baked into the sky cubemap
+    if (!o.geometry.attributes.position || !o.geometry.attributes.position.count) { console.warn('skipped (empty geometry)', path(o)); continue; }
+    if (o.isInstancedMesh && o.count === 0) { console.warn('skipped (no instances)', path(o)); continue; }   // draws nothing in three
     let gid = geos.get(o.geometry.uuid);
     if (gid == null) {
       const r = iws(o.geometry);
@@ -273,15 +283,40 @@ try {
   await save(`${OUT}/${time}.sky.bytes`, sky);
   if (env._envScene) await save(`${OUT}/${time}.env.bytes`, bakeCube(renderer, env._envScene));
   // the sea's deck distance field (environment.js _bakeDeckField, a render target): R = signed distance to the deck
-  // union (m), as half floats, row 0 = v 0
+  // union (m), G (marina stages only) = to the hull union, as half floats, row 0 = v 0
   let deckField = null;
   if (env._fieldRT) {
-    const rt = env._fieldRT, w = rt.width, h = rt.height, px = new Uint16Array(w * h * 4);
+    const rt = env._fieldRT, w = rt.width, h = rt.height, px = new Uint16Array(w * h * 4), ch = env._marina ? 2 : 1;
     renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
-    const r = new Uint16Array(w * h);
-    for (let i = 0; i < w * h; i++) r[i] = px[i * 4];
+    const r = new Uint16Array(w * h * ch);
+    for (let i = 0; i < w * h; i++) for (let c = 0; c < ch; c++) r[i * ch + c] = px[i * 4 + c];
     await save(`${OUT}/deck.bytes`, r.buffer);
-    deckField = { file: 'deck', w, h };
+    deckField = { file: 'deck', w, h, channels: ch };
+  }
+  // marina stages: the cloud panorama the water reflects (environment.js _bakeClouds → _cloudRT, 2048 × 640, halved) and
+  // the far-reflection cube (_bakeFarReflection → _farRT, 512², halved): GPU targets, so they are read back here
+  let clouds = null, far = null;
+  if (env._marina) {
+    const half2 = (src, w, h) => {   // RGBA half, 2 × 2 box down
+      const W = w >> 1, H = h >> 1, o = new Uint16Array(W * H * 4);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let c = 0; c < 4; c++) {
+        const a = (i, j) => fromHalf(src[((y * 2 + j) * w + x * 2 + i) * 4 + c]);
+        o[(y * W + x) * 4 + c] = toHalf((a(0, 0) + a(1, 0) + a(0, 1) + a(1, 1)) / 4);
+      }
+      return o;
+    };
+    if (env._cloudRT) {
+      const rt = env._cloudRT, w = rt.width, h = rt.height, px = new Uint16Array(w * h * 4);
+      renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
+      await save(`${OUT}/${time}.clouds.bytes`, half2(px, w, h).buffer);
+      clouds = { file: `${time}.clouds`, w: w >> 1, h: h >> 1 };
+    }
+    if (env._farRT) {
+      const n = env._farRT.width, N = n >> 1, face = new Uint16Array(n * n * 4), out = new Uint16Array(N * N * 4 * 6);
+      for (let f = 0; f < 6; f++) { renderer.readRenderTargetPixels(env._farRT, 0, 0, n, n, face, f); out.set(half2(face, n, n), f * N * N * 4); }
+      await save(`${OUT}/${time}.far.bytes`, out.buffer);
+      far = { file: `${time}.far`, size: N };
+    }
   }
   const pick = (a, keys) => (a ? a.map((x) => Object.fromEntries(keys.filter((k) => k in x).map((k) => [k, val(x[k])]))) : []);
   // environment.js waterHeightAt = WATER_Y + h(x, z, t) × amp(x, z): amp (the swell, calmer near the deck) read back per
@@ -310,7 +345,7 @@ try {
     fog: scene.fog ? { color: val(scene.fog.color), near: num(scene.fog.near), far: num(scene.fog.far) } : null,
     background: scene.background && scene.background.isColor ? val(scene.background) : null,
     lights, themeDef: JSON.parse(JSON.stringify(T, (k, v) => (typeof v === 'number' ? num(v) : v))), envUniforms: await uniformsOf(env.U), anim,
-    sky: { file: `${time}.sky`, size: skySize, format: 'rgba16f', faces: ['+x', '-x', '+y', '-y', '+z', '-z'] }, deckField,
+    sky: { file: `${time}.sky`, size: skySize, format: 'rgba16f', faces: ['+x', '-x', '+y', '-y', '+z', '-z'] }, deckField, clouds, far,
     murals: { tex: await texRef(murals), table: murals.userData.murals ?? null },
     materials: [...mats.values()], textures: [...texs.values()], objects,
   };

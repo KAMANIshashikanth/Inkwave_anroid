@@ -85,23 +85,54 @@ namespace Inkwave.World
             V("uSeaDeep", u.uSeaDeep); V("uSeaShallow", u.uSeaShallow); V("uSeaCrest", u.uSeaCrest); V("uFoamColor", u.uFoamColor);
             V("uSunLight", u.uSunLight); V("uSeaAmbient", u.uSeaAmbient); V("uFoamRect", u.uFoamRect); V("uDeckFieldRect", u.uDeckFieldRect);
             V("uDeckFieldK", u.uDeckFieldK); V("uDeckBox", u.uDeckBox);
+            // marina water (Sea.shader MARINA, Waterline.shader)
+            V("uWetBox", u.uWetBox); V("uArena", u.uArena); V("uChannelCol", u.uChannelCol); V("uShadeCol", u.uShadeCol);
+            V("uMarinaK", u.uMarinaK); V("uStripK", u.uStripK); V("uCloudParams", u.uCloudParams);
             Shader.SetGlobalFloat("uNight", u.uNight); Shader.SetGlobalFloat("uSunSpec", u.uSunSpec); Shader.SetGlobalFloat("uWaveStrength", u.uWaveStrength);
             var wave = mats.texture(u.uWaveTex?.tex); if (wave != null) Shader.SetGlobalTexture("uWaveTex", wave);
             var foam = mats.texture(u.uFoamTex?.tex); if (foam != null) Shader.SetGlobalTexture("uFoamTex", foam);
-            if (deck == null && s.deckField != null && s.deckField.w > 0)
+            // the stage's own textures (kept while the same stage + time stays up; another stage or time reloads them)
+            string key = s.id + "/" + s.time;
+            if (envKey != key)
             {
-                var ta = Resources.Load<TextAsset>($"Stages/{s.id}/{s.deckField.file}");
-                if (ta != null && ta.bytes.Length == s.deckField.w * s.deckField.h * 2)
+                envKey = key;
+                foreach (var t in new Texture[] { deck, clouds, farCube }) if (t != null) Object.Destroy(t);
+                deck = null; clouds = null; farCube = null;
+                if (s.deckField != null && s.deckField.w > 0)
                 {
-                    deck = new Texture2D(s.deckField.w, s.deckField.h, TextureFormat.RHalf, false, true) { name = "deck-field", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-                    deck.SetPixelData(ta.bytes, 0);
-                    deck.Apply(false, true);
+                    int ch = Mathf.Max(1, s.deckField.channels);
+                    var ta = Resources.Load<TextAsset>($"Stages/{s.id}/{s.deckField.file}");
+                    if (ta != null && ta.bytes.Length == s.deckField.w * s.deckField.h * 2 * ch)
+                    {
+                        deck = new Texture2D(s.deckField.w, s.deckField.h, ch == 2 ? TextureFormat.RGHalf : TextureFormat.RHalf, false, true) { name = "deck-field", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                        deck.SetPixelData(ta.bytes, 0);
+                        deck.Apply(false, true);
+                    }
+                    if (ta != null) Resources.UnloadAsset(ta);
                 }
-                if (ta != null) Resources.UnloadAsset(ta);
+                // marina: the cloud panorama (u wraps round the horizon, v clamps) and the far-reflection cube
+                if (s.clouds != null && s.clouds.w > 0)
+                {
+                    var ta = Resources.Load<TextAsset>($"Stages/{s.id}/{s.clouds.file}");
+                    if (ta != null && ta.bytes.Length == s.clouds.w * s.clouds.h * 8)
+                    {
+                        clouds = new Texture2D(s.clouds.w, s.clouds.h, TextureFormat.RGBAHalf, false, true) { name = "clouds", wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                        clouds.SetPixelData(ta.bytes, 0);
+                        clouds.Apply(false, true);
+                    }
+                    if (ta != null) Resources.UnloadAsset(ta);
+                }
+                if (s.far != null && s.far.size > 0) farCube = loadCube($"Stages/{s.id}/{s.far.file}", s.far.size);
             }
             if (deck != null) Shader.SetGlobalTexture("uDeckField", deck);
+            if (clouds != null) Shader.SetGlobalTexture("uCloudTex", clouds);
+            if (farCube != null) Shader.SetGlobalTexture("uFarCube", farCube);
+            Shader.SetGlobalFloat("uFarOn", farCube != null && u.uFarOn > 0.5f ? 1 : 0);
+            Shader.SetGlobalFloat("uReflOn", 0);   // the planar reflection (medium and up) turns it on per frame when it runs
         }
-        static Texture2D deck;
+        static Texture2D deck, clouds;
+        static Cubemap farCube;
+        static string envKey;
 
         static Color lin(float[] c) => new Color(c[0], c[1], c[2], 1);
 
@@ -205,8 +236,8 @@ namespace Inkwave.World
             if (skyMat != null) Object.Destroy(skyMat);
             if (sky != null && sky != env) Object.Destroy(sky);
             if (env != null) Object.Destroy(env);
-            if (deck != null) Object.Destroy(deck);
-            deck = null;
+            foreach (var t in new Texture[] { deck, clouds, farCube }) if (t != null) Object.Destroy(t);
+            deck = null; clouds = null; farCube = null; envKey = null;
             sky = env = null; skyMat = null; volumeGo = null; profile = null; lastData = null;
         }
     }

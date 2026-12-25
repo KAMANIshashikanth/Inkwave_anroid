@@ -32,11 +32,13 @@ namespace Inkwave.World
         public class EnvU
         {
             public float[] uSunDir, uZenith, uSkyMid, uHorizon, uGround, uHorizonGlow, uGlowColor, uGlowParams, uHaze,
-                uSeaDeep, uSeaShallow, uSeaCrest, uFoamColor, uSunLight, uSeaAmbient, uFoamRect, uDeckFieldRect, uDeckFieldK, uDeckBox;
-            public float uNight, uSunSpec = 1, uWaveStrength = 1;
+                uSeaDeep, uSeaShallow, uSeaCrest, uFoamColor, uSunLight, uSeaAmbient, uFoamRect, uDeckFieldRect, uDeckFieldK, uDeckBox,
+                uWetBox, uArena, uChannelCol, uShadeCol, uMarinaK, uStripK, uCloudParams;   // (marina water)
+            public float uNight, uSunSpec = 1, uWaveStrength = 1, uFarOn;
             public TexRefJ uWaveTex, uFoamTex;
         }
-        [Serializable] public class FieldJ { public string file; public int w, h; }
+        [Serializable] public class FieldJ { public string file; public int w, h, channels = 1; }   // deck field: R (+ G hull union on marina stages)
+        [Serializable] public class CubeJ { public string file; public int size; }                   // marina far-reflection cube
         [Serializable]
         public class MatJ
         {
@@ -79,7 +81,8 @@ namespace Inkwave.World
             public FogJ fog;
             public LightJ[] lights;
             public SkyJ sky;
-            public FieldJ deckField;
+            public FieldJ deckField, clouds;   // clouds: marina only, the cloud panorama the water reflects (RGBA half, w × h)
+            public CubeJ far;                  // marina only: the far-reflection cube
             public MuralsJ murals;
             public GradeJ grade;
             public EnvU envUniforms;
