@@ -56,7 +56,8 @@ namespace Inkwave.World
             public string name, path, geo;
             public AttrJ[] attrs;
             public int[] mat, groups;
-            public float[] pos, rot, scale, inst, instanceColors, blink;   // blink: props.js lamps, 7 floats each (StageBlink)
+            public float[] pos, rot, scale, inst, instanceColors, blink, spin;   // blink: props.js lamps, 7 floats each (StageBlink); spin: speed, phase each (StageSpin)
+            public string spinAxis;   // spinners: 'y' or 'z' (fans)
             public int instN, renderOrder;
             public bool visible, castShadow, receiveShadow;
         }
@@ -125,7 +126,7 @@ namespace Inkwave.World
                 var mat = mats.get(mj, o);
                 if (mat == null) continue;   // not drawn (depth-only material)
                 if (o.name == "spawnPad:face" || o.name == "spawnPad:barrier") decor.addPadMaterial(mat, o.name == "spawnPad:barrier");
-                if (o.instN > 0 && !ANIMATED.Contains(o.name))
+                if (o.instN > 0 && !ANIMATED.Contains(o.name) && !(o.spin != null && o.spin.Length > 0))   // (JsonUtility: a missing array is empty, not null)
                 {
                     // static instances → merged in world (three) space, cut into culling chunks
                     foreach (var m in emit(o.name, mergeInstances(raw, o))) { add(root, o, m, mat, Vector3.zero, Quaternion.identity, Vector3.one); objs++; }
@@ -149,6 +150,12 @@ namespace Inkwave.World
                         }
                     }
                     if (o.blink != null && o.blink.Length >= o.instN * 7) grp.AddComponent<StageBlink>().init(o.blink, grp.GetComponentsInChildren<MeshRenderer>());
+                    if (o.spin != null && o.spin.Length >= o.instN * 2)
+                    {
+                        var parts = new List<Transform>();
+                        foreach (Transform c in grp.transform) parts.Add(c);
+                        grp.AddComponent<StageSpin>().init(o.spin, o.spinAxis, parts);
+                    }
                     tris += raw.ic / 3 * o.instN; objs += o.instN;
                 }
                 else

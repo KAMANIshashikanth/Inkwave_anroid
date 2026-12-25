@@ -242,7 +242,14 @@ try {
     if (o.isInstancedMesh) {
       const M = new THREE.Matrix4(), W = new THREE.Matrix4();
       rec.instN = o.count; rec.inst = [];   // world matrices, 16 floats each (three column-major)
-      for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, M); W.multiplyMatrices(o.matrixWorld, M); rec.inst.push(...W.toArray().map(num)); }
+      // props.js spinners (update(): base × rotation about the local axis by time × speed + phase): the un-spun base
+      // matrices, speed + phase per instance, and the axis — StageSpin turns them at runtime
+      const spin = o.userData?.axis ? o.userData.recs : null;
+      for (let i = 0; i < o.count; i++) {
+        if (spin) M.copy(spin[i].base); else o.getMatrixAt(i, M);
+        W.multiplyMatrices(o.matrixWorld, M); rec.inst.push(...W.toArray().map(num));
+      }
+      if (spin) { rec.spinAxis = o.userData.axis; rec.spin = spin.flatMap((r) => [r.speed, r.phase].map(num)); }
       if (o.instanceColor) rec.instanceColors = Array.from(o.instanceColor.array, num);
       // props.js blinking lamps (update(): colour × (lo + (hi − lo) × on) per instance): r, g, b (linear), rate, phase, lo, hi
       if (o.userData?.blink) rec.blink = o.userData.recs.flatMap((r) => [r.color.r, r.color.g, r.color.b, r.rate, r.phase, r.lo, r.hi].map(num));

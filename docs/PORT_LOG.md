@@ -183,3 +183,11 @@
 - Captures: `Builds/Captures/r3-kelpline-{day,dusk}/` (art, intro, spawn, mid; Unity vs web in `sbs/`). Same stage, cranes, containers, ship, sea, sky; at dusk the crane floodlights and lit windows bloom on both sides. The web frames show the paused match's kids on the pad.
 - Smoke: `t8-kelpline` PASS fps avg 36.8, `t8-kelpline-dusk` PASS 36.2, errors 0; both teams' turf above 0 (day: alpha 33.9 % / bravo 27.4 %; dusk: alpha 27.3 % / bravo 22.1 %) — the bots navigate kelpline.
 - Commit: 89ff8e5
+
+## Task 8 (step 3): saltpan – 2026-12-26 (Claude)
+- Bake: `browser.mjs stage "stage=saltpan&time=day|dusk&quality=low"` → `Resources/Stages/saltpan/`: 38 objects, 37 meshes (27.7 MB), 29 materials, 9 textures, 501 704 triangles (44 MB on disk).
+- What saltpan uses beyond kelpline (sources `stages/saltpan/*.js` + the export's object list): the wind pump's wheel, a props.js spinner (`props:spin:saltpan_wheel`, speed 1.4, about local Y). Created `World/StageSpin.cs` (props.js `update()` `ud.axis` branch: base × makeRotation{Y|Z}(time × speed + phase)); `pages/stage.js` exports a spinner's un-spun base matrices + speed / phase + axis; `StageLoader` keeps spinners one object per instance (the JsonUtility empty-array trap: "no spin" is an empty array, not null). Blinking lamps as kelpline. No grates, palms or marina water.
+- Captures `Builds/Captures/r3-saltpan-{day,dusk}/` (art, intro, spawn, mid; `sbs/`): same pans, sheds, wind pump, chimney, sea and sky as the web, day and dusk; only the wheel's blade angle differs (spin phase).
+- Smoke (laptop on mains): `t8-saltpan` PASS fps avg 55.5 (alpha 33.9 % / bravo 29.0 %), `t8-saltpan-dusk` PASS 57.5 (16.7 % / 37.6 %), errors 0; Tidewater regression `t8s-tide` PASS 56.4. Windows build 480.7 MB.
+- Order change: lockgate also uses marina water (`layout.water = 'marina'`, like Halyard), so the marina port (GLSL_SEA_MARINA, planar reflection, far cube, hull field, waterline strips) is done once for lockgate + halyard; terraces and crossmarket come first.
+- Commit: see the next commit (`feat(stage): saltpan …`)
