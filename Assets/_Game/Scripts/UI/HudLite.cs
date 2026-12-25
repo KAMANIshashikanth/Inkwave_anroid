@@ -20,6 +20,7 @@ namespace Inkwave
         Image kitFill, kitLaunch;   // kit weapon meter under the crosshair (Canopy Brolly: canopy hp / regrowth, launch charge)
         RectTransform feedRoot, resultPanel, markRoot;
         Text statusText; Image poisonVig;
+        Text specialText;   // hud.js special orb text: the fill % (iw-sp__pct), READY! + the key (iw-sp__ready), the special's name while it runs
         readonly List<Text> trackMarks = new List<Text>();
         float bannerT;
         readonly List<(Text text, float t)> feedItems = new List<(Text, float)>();
@@ -78,6 +79,7 @@ namespace Inkwave
             fpsText = label(root, "fps", 16, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(70, -20), new Vector2(120, 24));
             inkFill = bar(root, "ink", new Vector2(0, 0), new Vector2(24, 70), new Vector2(220, 22), Color.white);
             specialFill = bar(root, "special", new Vector2(0, 0), new Vector2(24, 40), new Vector2(220, 16), new Color(1, 0.85f, 0.2f));
+            specialText = label(root, "specialText", 18, TextAnchor.MiddleLeft, new Vector2(0, 0), new Vector2(0, 0), new Vector2(24 + 220 + 10 + 150, 40), new Vector2(300, 24));
             hpFill = bar(root, "hp", new Vector2(0, 0), new Vector2(24, 100), new Vector2(160, 10), new Color(1, 0.3f, 0.35f));
             // crosshair
             var ch = UiSprites.node("crosshair", root);
@@ -237,6 +239,12 @@ namespace Inkwave
                 inkFill.color = loc.ink < 18 ? Color.Lerp(G.teamColors[loc.team], Color.white, Mathf.PingPong(Time.time * 4, 1)) : G.teamColors[loc.team];
                 specialFill.fillAmount = loc.specialActive != null && G.specials != null ? G.specials.remaining(loc) : loc.specialFrac();   // a running special drains it
                 specialFill.color = loc.specialReady() ? Color.Lerp(new Color(1, 0.85f, 0.2f), Color.white, Mathf.PingPong(Time.time * 3, 1)) : new Color(1, 0.85f, 0.2f);
+                // hud.js: "NN%" while charging, "READY!" + keycap F when full (touch: the SP button), the name while active
+                string spName = Config.SPECIALS.TryGetValue(loc.specialId, out var spd) ? spd.name : loc.specialId;
+                specialText.text = loc.specialActive != null ? spName.ToUpperInvariant()
+                    : loc.specialReady() ? (G.input.touch.active ? "READY!  tap SP" : "READY!  [F]")
+                    : $"SP {Mathf.FloorToInt(loc.specialFrac() * 100)}%";
+                specialText.color = loc.specialReady() ? Color.Lerp(new Color(1, 0.85f, 0.2f), Color.white, Mathf.PingPong(Time.time * 3, 1)) : Color.white;
                 hpFill.fillAmount = loc.hp / PLAYER.hp;
                 var c = m.controller;
                 bool on = c != null && c.onTarget != null;

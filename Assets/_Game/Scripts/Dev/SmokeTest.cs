@@ -4,6 +4,8 @@
 //   -smoketest-seconds N   match length (default 60)     -smoketest-timescale X   sim speed (default 1)
 //   -smoketest-weapon ID   the local player's main weapon (default shooter)
 //   -smoketest-sub ID      the local player's sub (default: the weapon's own)
+//   -smoketest-map ID      the stage (default tidewater; any baked layout: Resources/Stages/<id>/layout.json)
+//   -smoketest-bloom off   skip the bloom pass on a tier that has it (A/B frame-rate runs)
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
 using System.Collections;
 using System.IO;
@@ -32,6 +34,8 @@ namespace Inkwave.Dev
             GameMain.startSub = Arg("-smoketest-sub");
             GameMain.startSpecial = Arg("-smoketest-special");
             if (Arg("-smoketest-time") == "dusk") GameMain.stageTime = "dusk";
+            if (Arg("-smoketest-map") is string map) GameMain.startMap = map;
+            if (Arg("-smoketest-bloom") == "off") GameMain.noBloom = true;
             if (Arg("-smoketest-roster") == "random")
             {
                 GameMain.randomRoster = true;

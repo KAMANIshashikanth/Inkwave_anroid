@@ -41,6 +41,10 @@ namespace Inkwave.World
         public double rotY;                         // degrees; double so a turned face picks its u axis as JS does (Level: axX)
         public float width, thickness = 0.6f;
         public bool thin;
+        // the bake's exact JS doubles for the geometry (World/LayoutData.cs); null = use the floats above. Level builds its
+        // blocks / faces / layout checksum in double from these, as level.js does.
+        public double[] dMin, dMax, dCenter, dSize, dLow, dHigh;
+        public double? dWidth, dThickness;
         // options
         public string color, tag, onlyIn, notIn;
         public int? pattern;
@@ -97,6 +101,7 @@ namespace Inkwave.World
     public class LayoutDef
     {
         public string id, water;
+        public bool? envBoats;                       // kelpline / cargo: false = no environment boats (unset = default)
         public StageBounds bounds;
         public Vector3[] spawnPads;
         public float spawnBarrier;

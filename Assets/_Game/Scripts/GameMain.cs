@@ -1,9 +1,8 @@
 // Port of src/main.js (M1 subset) — boot, stage build, main loop and game-flow orchestration for a Turf War match
-// against bots on Tidewater Plaza. Menus, the attract backdrop, music, the death marks, environment dressing and
-// online play are not in M1; their places in the loop are kept in the same order as the JS so later milestones slot in.
+// against bots on the start stage (GameMain.startMap, any baked layout). Menus, the attract backdrop, music, the death marks and
+// online play are not in yet; their places in the loop are kept in the same order as the JS so later milestones slot in.
 using System.Collections.Generic;
 using Inkwave.World;
-using Inkwave.World.Stages;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using static Inkwave.Ctx;
@@ -28,10 +27,12 @@ namespace Inkwave
         public static float matchSeconds;
         public static string startWeapon;   // the local player's main weapon (smoke tests: -smoketest-weapon)
         public static string startSub;      // … and sub (-smoketest-sub; default: the weapon's own)
+        public static bool noBloom;         // -smoketest-bloom off: the tier keeps its bloom setting but the pass is skipped (A/B frame-rate runs)
         public static bool randomRoster;    // -smoketest-roster random: every bot gets a random weapon / sub / special
         public static int rosterSeed;       // the roster's RNG seed (logged in summary.txt so a run can be replayed)
         public static string startSpecial;  // the local player's special (-smoketest-special; default: the weapon's own)
         public static string stageTime = "day";   // 'day' | 'dusk' (MAPS[].times → the environment theme; -smoketest-time)
+        public static string startMap = "tidewater";   // the stage (Config.MAPS id; -smoketest-map) until the menus pick one
         public GameObject stageDressing;
 
         void Awake()
@@ -56,6 +57,14 @@ namespace Inkwave
             SpecialSystem.init();
             if (cam == null) cam = Camera.main;
             applyRenderQuality(touchMode);
+            // dev trace (editor / development builds): the local player's special lifecycle in the log, so a press that never
+            // reaches the game can be told apart from a special that starts but shows nothing
+            if (Debug.isDebugBuild)
+            {
+                on("special:ready", e => { if (e.actor == G.match?.local) Debug.Log("[Inkwave] special ready (press F / Q / SP)"); });
+                on("special:start", e => { if (e.actor == G.match?.local) Debug.Log($"[Inkwave] special start: {e.id}"); });
+                on("special:end", e => { if (e.actor == G.match?.local) Debug.Log($"[Inkwave] special end: {e.id} ({e.reason})"); });
+            }
         }
 
         void applyRenderQuality(bool touchMode)
@@ -77,14 +86,29 @@ namespace Inkwave
 
         void Start()
         {
+            applyEditorPlayPick();
             buildStage();
             startMatch();
+        }
+
+        // editor Play mode only (Inkwave ▸ Play ▸ …, Editor/PlayLaunch.cs): the stage / time picked there; smoke runs keep
+        // their own -smoketest-map / -smoketest-time
+        void applyEditorPlayPick()
+        {
+#if UNITY_EDITOR
+            if (autopilot) return;
+            string m = UnityEditor.EditorPrefs.GetString("inkwave.play.map", ""), t = UnityEditor.EditorPrefs.GetString("inkwave.play.time", "");
+            if (m != "") startMap = m;
+            if (t == "day" || t == "dusk") stageTime = t;
+#endif
         }
 
         // ------------------------------------------------------------------ stage
         void buildStage()
         {
-            var layout = Tidewater.build();
+            // the stage layout baked from the JS (Tools/bake/layouts.mjs → World/LayoutData.cs), Turf War pieces
+            var layout = LayoutData.load(startMap);
+            if (layout == null) { Debug.LogError($"[inkwave] stage {startMap} has no baked layout — falling back to tidewater"); startMap = "tidewater"; layout = LayoutData.load(startMap); }
             // the set dressing's solid props join the level (physics, nav, paint, the lightmap layout), as in main.js
             var level = new Level(layout, StageColliders.load(layout.id));
             G.level = level;
@@ -113,7 +137,7 @@ namespace Inkwave
             if (sj != null)
             {
                 stageDressing = StageLoader.load(sj);
-                StageEnvironment.apply(sj, sun, cam, G.settings.shadows, G.quality.bloom);
+                StageEnvironment.apply(sj, sun, cam, G.settings.shadows, G.quality.bloom && G.settings.bloom && !noBloom);
                 var owner = stageDressing.GetComponent<StageOwner>();
                 StageEnvironment.envGlobals(sj, owner.materials);
                 StageDecor.instance?.setTeamColors(G.teamColors);

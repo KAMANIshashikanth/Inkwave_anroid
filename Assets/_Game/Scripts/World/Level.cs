@@ -7,12 +7,36 @@ using UnityEngine;
 
 namespace Inkwave.World
 {
+    // three.js Vector3 arithmetic in double, for the build geometry. level.js builds blocks, faces, the hidden-face test and
+    // the lightmap layout checksum in JS doubles; doing the same here (from the baked layout's exact doubles) is what makes
+    // the face list and the hash equal the web's — in float, values on a rounding tie (6.095 → 609.5) or a sample exactly
+    // on a neighbour's face land either side.
+    public struct D3
+    {
+        public double x, y, z;
+        public D3(double x, double y, double z) { this.x = x; this.y = y; this.z = z; }
+        public static D3 of(Vector3 v) => new D3(v.x, v.y, v.z);
+        public static D3 of(double[] a) => new D3(a[0], a[1], a[2]);
+        public static D3 operator +(D3 a, D3 b) => new D3(a.x + b.x, a.y + b.y, a.z + b.z);
+        public static D3 operator -(D3 a, D3 b) => new D3(a.x - b.x, a.y - b.y, a.z - b.z);
+        public static D3 operator -(D3 a) => new D3(-a.x, -a.y, -a.z);
+        public static D3 operator *(D3 a, double s) => new D3(a.x * s, a.y * s, a.z * s);
+        public double dot(D3 b) => x * b.x + y * b.y + z * b.z;
+        public static D3 cross(D3 a, D3 b) => new D3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);   // crossVectors
+        public double length() => System.Math.Sqrt(x * x + y * y + z * z);
+        public D3 normalized() { double l = length(); if (l == 0) l = 1; double k = 1 / l; return new D3(x * k, y * k, z * k); }   // divideScalar(length || 1) = × (1 / length)
+        public D3 addScaled(D3 v, double s) => new D3(x + v.x * s, y + v.y * s, z + v.z * s);                    // addScaledVector
+        public Vector3 f => new Vector3((float)x, (float)y, (float)z);
+    }
+
     public class Block
     {
         public int id;
         public Vector3 center, half;
         public Vector3[] axes = { new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1) };
-        public double[] axX;   // turned boxes: the axes' x components in double — at 45° they tie in float, and JS breaks the tie on the last bit
+        internal D3 cD, hD, aMinD, aMaxD;   // the build geometry in double (centre, half extents, AABB) — see D3
+        internal D3[] axD = { new D3(1, 0, 0), new D3(0, 1, 0), new D3(0, 0, 1) };
+        internal double halfD(int k) => k == 0 ? hD.x : k == 1 ? hD.y : hD.z;
         public Vector3 aabbMin, aabbMax;
         public bool paint, solid, grate, roof, perch, noNav, rail, hidden, aligned = true, render;
         public Color color;
@@ -38,6 +62,8 @@ namespace Inkwave.World
         public AtlasRect atlas, light;
         public int grid = -1, nu, nv;
         public float cu, cv;   // gameplay grid cell size on this face (paint)
+        internal D3 nD, uD, vD, oD;   // the build geometry in double (the layout checksum hashes these, as the JS does)
+        internal double suD, svD;
     }
 
     public partial class Level
@@ -56,7 +82,8 @@ namespace Inkwave.World
         uint _stamp = 1;
 
         // extra: collision-only boxes from set dressing — solid, un-inkable, never rendered (the prop mesh is)
-        public class ExtraCollider { public Vector3 min, max, center, size; public double rotY; public bool obox, roof, rail, perch; }
+        // (dMin … dSize: the bake's exact doubles when the collider came from JSON; null = use the floats)
+        public class ExtraCollider { public Vector3 min, max, center, size; public double[] dMin, dMax, dCenter, dSize; public double rotY; public bool obox, roof, rail, perch; }
 
         public Level(LayoutDef layout, List<ExtraCollider> extra = null)
         {
@@ -79,8 +106,8 @@ namespace Inkwave.World
             foreach (var c in extra)
             {
                 defs.Add(c.obox
-                    ? new BlockDef { kind = "obox", center = c.center, size = c.size, rotY = c.rotY, paint = false, hidden = true, color = "#888888", roof = c.roof, rail = c.rail, perch = c.perch }
-                    : new BlockDef { kind = "box", min = c.min, max = c.max, paint = false, hidden = true, color = "#888888", roof = c.roof, rail = c.rail, perch = c.perch });
+                    ? new BlockDef { kind = "obox", center = c.center, size = c.size, dCenter = c.dCenter, dSize = c.dSize, rotY = c.rotY, paint = false, hidden = true, color = "#888888", roof = c.roof, rail = c.rail, perch = c.perch }
+                    : new BlockDef { kind = "box", min = c.min, max = c.max, dMin = c.dMin, dMax = c.dMax, paint = false, hidden = true, color = "#888888", roof = c.roof, rail = c.rail, perch = c.perch });
             }
             foreach (var d in defs) addBlock(d);
             hasRails = blocks.Any(b => b.rail);   // (actors only run the railing foot check where there are rails)
@@ -111,56 +138,62 @@ namespace Inkwave.World
                 render = d.render == true,
                 bevel = d.bevel,
             };
+            // geometry in double, as level.js _addBlock (inputs: the bake's exact doubles when present, else the floats)
             if (d.kind == "box")
             {
-                b.center = (d.min + d.max) / 2;
-                b.half = (d.max - d.min) / 2;
+                D3 mn = d.dMin != null ? D3.of(d.dMin) : D3.of(d.min), mx = d.dMax != null ? D3.of(d.dMax) : D3.of(d.max);
+                b.cD = new D3((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, (mn.z + mx.z) / 2);
+                b.hD = new D3((mx.x - mn.x) / 2, (mx.y - mn.y) / 2, (mx.z - mn.z) / 2);
             }
             else if (d.kind == "obox")
             {
                 // box turned about the vertical axis by rotY degrees (a stage laid out at an angle, turned props)
-                double ad = d.rotY * System.Math.PI / 180, cd = System.Math.Cos(ad), sd = System.Math.Sin(ad);
-                float c = (float)cd, s = (float)sd;
-                b.axX = new[] { cd, 0.0, sd };
-                b.center = d.center;
-                b.half = d.size / 2;
-                b.axes = new[] { new Vector3(c, 0, -s), new Vector3(0, 1, 0), new Vector3(s, 0, c) };
+                double a = d.rotY * System.Math.PI / 180, c = System.Math.Cos(a), s = System.Math.Sin(a);
+                D3 ctr = d.dCenter != null ? D3.of(d.dCenter) : D3.of(d.center), sz = d.dSize != null ? D3.of(d.dSize) : D3.of(d.size);
+                b.cD = ctr;
+                b.hD = new D3(sz.x / 2, sz.y / 2, sz.z / 2);
+                b.axD = new[] { new D3(c, 0, -s), new D3(0, 1, 0), new D3(s, 0, c) };
                 b.aligned = false;
             }
             else
             {
                 // Ramp: a thick tilted slab whose top surface runs from low → high and whose underside reaches the floor.
-                Vector3 L0 = d.low, H0 = d.high;
-                Vector3 s = H0 - L0; float len = s.magnitude; s.Normalize();
-                Vector3 flat = new Vector3(s.x, 0, s.z).normalized;
-                Vector3 side = Vector3.Cross(Vector3.up, flat).normalized;
-                Vector3 n = Vector3.Cross(s, side).normalized;
+                D3 L0 = d.dLow != null ? D3.of(d.dLow) : D3.of(d.low), H0 = d.dHigh != null ? D3.of(d.dHigh) : D3.of(d.high);
+                double width = d.dWidth ?? d.width, thickness = d.dThickness ?? d.thickness;
+                D3 s = H0 - L0; double len = s.length(); s = s.normalized();
+                D3 flat = new D3(s.x, 0, s.z).normalized();
+                D3 side = D3.cross(new D3(0, 1, 0), flat).normalized();
+                D3 n = D3.cross(s, side).normalized();
                 if (n.y < 0) { n = -n; side = -side; }
-                float cosT = n.y;
-                float rise = H0.y - L0.y;
+                double cosT = n.y;
+                double rise = H0.y - L0.y;
                 // thin: a free-spanning plank/gangway (keeps its own thickness instead of reaching down to the floor)
-                float thick = d.thin ? d.thickness : Mathf.Max(d.thickness, rise * cosT + 0.35f);
-                const float ext = 0.6f;   // extend under the floor at the low end
-                Vector3 a = L0 - s * ext;
-                Vector3 topMid = (a + H0) * 0.5f;
-                b.center = topMid - n * (thick / 2);
-                b.half = new Vector3(d.width / 2, thick / 2, (len + ext) / 2);
-                b.axes = new[] { side, n, s };
+                double thick = d.thin ? thickness : System.Math.Max(thickness, rise * cosT + 0.35);
+                const double ext = 0.6;   // extend under the floor at the low end
+                D3 a = L0.addScaled(s, -ext);
+                D3 topMid = (a + H0) * 0.5;
+                b.cD = topMid.addScaled(n, -thick / 2);
+                b.hD = new D3(width / 2, thick / 2, (len + ext) / 2);
+                b.axD = new[] { side, n, s };
                 b.aligned = false;
                 // keep right-handed: side x n should equal s
-                if (Vector3.Dot(Vector3.Cross(side, n), s) < 0) b.axes[0] = -b.axes[0];
+                if (D3.cross(side, n).dot(s) < 0) b.axD[0] = -b.axD[0];
             }
             // AABB
-            b.aabbMin = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
-            b.aabbMax = new Vector3(float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity);
+            b.aMinD = new D3(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
+            b.aMaxD = new D3(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
             for (int i = 0; i < 8; i++)
             {
-                Vector3 p = b.center
-                    + b.axes[0] * ((i & 1) != 0 ? 1 : -1) * b.half.x
-                    + b.axes[1] * ((i & 2) != 0 ? 1 : -1) * b.half.y
-                    + b.axes[2] * ((i & 4) != 0 ? 1 : -1) * b.half.z;
-                b.aabbMin = Vector3.Min(b.aabbMin, p); b.aabbMax = Vector3.Max(b.aabbMax, p);
+                D3 p = b.cD.addScaled(b.axD[0], ((i & 1) != 0 ? 1 : -1) * b.hD.x)
+                           .addScaled(b.axD[1], ((i & 2) != 0 ? 1 : -1) * b.hD.y)
+                           .addScaled(b.axD[2], ((i & 4) != 0 ? 1 : -1) * b.hD.z);
+                b.aMinD = new D3(System.Math.Min(b.aMinD.x, p.x), System.Math.Min(b.aMinD.y, p.y), System.Math.Min(b.aMinD.z, p.z));
+                b.aMaxD = new D3(System.Math.Max(b.aMaxD.x, p.x), System.Math.Max(b.aMaxD.y, p.y), System.Math.Max(b.aMaxD.z, p.z));
             }
+            // the runtime's float copies (physics, paint, render)
+            b.center = b.cD.f; b.half = b.hD.f;
+            b.axes = new[] { b.axD[0].f, b.axD[1].f, b.axD[2].f };
+            b.aabbMin = b.aMinD.f; b.aabbMax = b.aMaxD.f;
             blocks.Add(b);
         }
 
@@ -182,13 +215,53 @@ namespace Inkwave.World
             blockStamp = new uint[blocks.Count];
             foreach (var b in blocks)
             {
-                int x0 = hxi(b.aabbMin.x), x1 = hxi(b.aabbMax.x);
-                int z0 = hzi(b.aabbMin.z), z1 = hzi(b.aabbMax.z);
+                int x0 = hxiD(b.aMinD.x), x1 = hxiD(b.aMaxD.x);
+                int z0 = hziD(b.aMinD.z), z1 = hziD(b.aMaxD.z);
                 for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) hash[z * hw + x].Add(b.id);
             }
         }
         int hxi(float x) => Math.Max(0, Math.Min(hw - 1, Mathf.FloorToInt((x - hx0) / hashCell)));
         int hzi(float z) => Math.Max(0, Math.Min(hd - 1, Mathf.FloorToInt((z - hz0) / hashCell)));
+        int hxiD(double x) => Math.Max(0, Math.Min(hw - 1, (int)Math.Floor((x - hx0) / hashCell)));
+        int hziD(double z) => Math.Max(0, Math.Min(hd - 1, (int)Math.Floor((z - hz0) / hashCell)));
+
+        // the build's broadphase + point test in double (faces, the hidden-face test, grounded bottoms — level.js does these
+        // in JS doubles, and the face list feeds the lightmap layout checksum)
+        List<int> queryBlocksD(double minX, double minZ, double maxX, double maxZ, List<int> outL)
+        {
+            outL.Clear();
+            uint st = ++_stamp;
+            int x0 = hxiD(minX), x1 = hxiD(maxX), z0 = hziD(minZ), z1 = hziD(maxZ);
+            for (int z = z0; z <= z1; z++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    var cell = hash[z * hw + x];
+                    for (int i = 0; i < cell.Count; i++)
+                    {
+                        int id = cell[i];
+                        if (blockStamp[id] != st) { blockStamp[id] = st; outL.Add(id); }
+                    }
+                }
+            return outL;
+        }
+        static bool pointInBlockD(Block b, D3 p)
+        {
+            D3 d = p - b.cD;
+            return Math.Abs(d.dot(b.axD[0])) < b.hD.x && Math.Abs(d.dot(b.axD[1])) < b.hD.y && Math.Abs(d.dot(b.axD[2])) < b.hD.z;
+        }
+        readonly List<int> _qtmpD = new List<int>();
+        bool pointInsideD(D3 p, int exclude)
+        {
+            var ids = queryBlocksD(p.x - 0.01, p.z - 0.01, p.x + 0.01, p.z + 0.01, _qtmpD);
+            foreach (int id in ids)
+            {
+                if (id == exclude) continue;
+                var b = blocks[id];
+                if (!b.solid) continue;
+                if (pointInBlockD(b, p)) return true;
+            }
+            return false;
+        }
 
         // Unique block ids whose hash cells overlap the XZ rectangle.
         public List<int> queryBlocks(float minX, float minZ, float maxX, float maxZ, List<int> outL)
@@ -236,54 +309,57 @@ namespace Inkwave.World
         void buildFaces(Block b)
         {
             if (b.hidden) return;
-            var ax = b.axes;
-            float[] h = { b.half.x, b.half.y, b.half.z };
+            // in double, as level.js _buildFaces (the face list and the hashed origin / su / sv must equal the web's)
+            var ax = b.axD;
+            double[] h = { b.hD.x, b.hD.y, b.hD.z };
             for (int k = 0; k < 3; k++)
             {
                 foreach (int sign in new[] { 1, -1 })
                 {
-                    Vector3 n = ax[k] * sign;
-                    if (n.y < -0.5f)
+                    D3 n = ax[k] * sign;
+                    if (n.y < -0.5)
                     {
                         // underside: only keep if it floats well above the floor (overhangs)
-                        float lowest = b.center.y - h[1];
-                        if (lowest < 0.5f) continue;
+                        double lowest = b.cD.y - h[1];
+                        if (lowest < 0.5) continue;
                     }
                     int o0 = k == 0 ? 1 : 0, o1 = k == 2 ? 1 : 2;   // the other two axes, in order
                     int ui, vi;
-                    if (Mathf.Abs(n.y) < 0.5f)
+                    if (Math.Abs(n.y) < 0.5)
                     {
                         // wall: v = the in-plane axis most aligned with world up
-                        vi = Mathf.Abs(ax[o0].y) > Mathf.Abs(ax[o1].y) ? o0 : o1;
+                        vi = Math.Abs(ax[o0].y) > Math.Abs(ax[o1].y) ? o0 : o1;
                         ui = o0 == vi ? o1 : o0;
                     }
                     else
                     {
-                        ui = (b.axX != null ? System.Math.Abs(b.axX[o0]) >= System.Math.Abs(b.axX[o1]) : Mathf.Abs(ax[o0].x) >= Mathf.Abs(ax[o1].x)) ? o0 : o1;
+                        ui = Math.Abs(ax[o0].x) >= Math.Abs(ax[o1].x) ? o0 : o1;
                         vi = o0 == ui ? o1 : o0;
                     }
-                    Vector3 v = ax[vi];
-                    if (Mathf.Abs(n.y) < 0.5f) { if (v.y < 0) v = -v; }
-                    else if (v.z < 0 && Mathf.Abs(v.z) > 0.3f) v = -v;
-                    Vector3 u = Vector3.Cross(v, n);   // u x v = n
-                    float su = 2 * h[ui], sv = 2 * h[vi];
-                    Vector3 origin = b.center + n * h[k] - u * (su / 2) - v * (sv / 2);
+                    D3 v = ax[vi];
+                    if (Math.Abs(n.y) < 0.5) { if (v.y < 0) v = -v; }
+                    else if (v.z < 0 && Math.Abs(v.z) > 0.3) v = -v;
+                    D3 u = D3.cross(v, n);   // u x v = n
+                    double su = 2 * h[ui], sv = 2 * h[vi];
+                    D3 origin = b.cD.addScaled(n, h[k]).addScaled(u, -su / 2).addScaled(v, -sv / 2);
+                    if (faceHidden(b.id, origin, u, v, n, su, sv)) continue;
+                    Vector3 nf = n.f;
                     var face = new Face
                     {
-                        id = faces.Count, block = b.id, n = n, u = u, v = v, origin = origin, su = su, sv = sv,
-                        wall = Mathf.Abs(n.y) < 0.3f, turf = n.y > 0.7f, ceiling = n.y < -0.5f,
-                        paintable = b.paint && n.y > -0.5f,
+                        id = faces.Count, block = b.id, n = nf, u = u.f, v = v.f, origin = origin.f, su = (float)su, sv = (float)sv,
+                        nD = n, uD = u, vD = v, oD = origin, suD = su, svD = sv,
+                        wall = Math.Abs(n.y) < 0.3, turf = n.y > 0.7, ceiling = n.y < -0.5,
+                        paintable = b.paint && n.y > -0.5,
                         pattern = b.pattern, color = b.color,
                     };
-                    if (faceHidden(face)) continue;
                     face.mural = -1;
-                    if (b.mural != null) foreach (var m in b.mural) if (Vector3.Dot(n, m.n) > 0.9f) face.mural = m.id;
-                    if (b.noPaint != null) foreach (var m in b.noPaint) if (Vector3.Dot(n, m) > 0.9f) face.paintable = false;
-                    if ((b.roof || b.perch) && n.y > 0.5f) face.paintable = false;
+                    if (b.mural != null) foreach (var m in b.mural) if (n.x * m.n.x + n.y * m.n.y + n.z * m.n.z > 0.9) face.mural = m.id;
+                    if (b.noPaint != null) foreach (var m in b.noPaint) if (n.x * m.x + n.y * m.y + n.z * m.z > 0.9) face.paintable = false;
+                    if ((b.roof || b.perch) && n.y > 0.5) face.paintable = false;
                     if (face.wall)
                     {
-                        Vector3 p = origin + u * (su / 2) - v * 0.06f + n * 0.06f;
-                        face.groundedBottom = pointInside(p, 0, b.id) || p.y < 0.02f;
+                        D3 p = origin.addScaled(u, su / 2).addScaled(v, -0.06).addScaled(n, 0.06);
+                        face.groundedBottom = pointInsideD(p, b.id) || p.y < 0.02;
                     }
                     b.faces[k * 2 + (sign > 0 ? 0 : 1)] = face.id;
                     faces.Add(face);
@@ -291,19 +367,18 @@ namespace Inkwave.World
             }
         }
 
-        // A face is hidden when every sample point just outside it lies inside another solid block.
-        bool faceHidden(Face f)
+        // A face is hidden when every sample point just outside it lies inside another solid block (level.js _faceHidden,
+        // in double: a sample exactly on a neighbour's face then falls the same side as on the web).
+        bool faceHidden(int block, D3 origin, D3 u, D3 v, D3 n, double su, double sv)
         {
-            int nu = Math.Max(2, Mathf.CeilToInt(f.su / 1.25f)), nv = Math.Max(2, Mathf.CeilToInt(f.sv / 1.25f));
+            int nu = Math.Max(2, (int)Math.Ceiling(su / 1.25)), nv = Math.Max(2, (int)Math.Ceiling(sv / 1.25));
             for (int j = 0; j <= nv; j++)
                 for (int i = 0; i <= nu; i++)
                 {
-                    float uu = Mathf.Min(f.su - 0.05f, Mathf.Max(0.05f, ((float)i / nu) * f.su));
-                    float vv = Mathf.Min(f.sv - 0.05f, Mathf.Max(0.05f, ((float)j / nv) * f.sv));
-                    Vector3 p = f.origin + f.u * uu + f.v * vv + f.n * 0.03f;
-                    // (0.1 mm slack: a sample exactly on a neighbour's face counts as inside, as it does in JS's doubles —
-                    // in float it lands a bit either side, and the face list / lightmap layout hash would drift)
-                    if (!pointInside(p, 1e-4f, f.block)) return false;
+                    double uu = Math.Min(su - 0.05, Math.Max(0.05, ((double)i / nu) * su));
+                    double vv = Math.Min(sv - 0.05, Math.Max(0.05, ((double)j / nv) * sv));
+                    D3 p = origin.addScaled(u, uu).addScaled(v, vv).addScaled(n, 0.03);
+                    if (!pointInsideD(p, block)) return false;
                 }
             return true;
         }
@@ -313,7 +388,7 @@ namespace Inkwave.World
         public bool layoutLightmap(float ppm = 5, int size = 1024, int pad = 2)
         {
             var fs = faces.Where(f => !blocks[f.block].grate).ToList();
-            var rects = fs.Select(f => (f, w: Mathf.CeilToInt(f.su * ppm) + pad * 2, h: Mathf.CeilToInt(f.sv * ppm) + pad * 2)).ToList();
+            var rects = fs.Select(f => (f, w: (int)Math.Ceiling(f.suD * ppm) + pad * 2, h: (int)Math.Ceiling(f.svD * ppm) + pad * 2)).ToList();
             rects.Sort((a, b) => b.h != a.h ? b.h - a.h : b.w != a.w ? b.w - a.w : a.f.id - b.f.id);
             int x = 0, y = 0, rowH = 0;
             foreach (var r in rects)
@@ -329,9 +404,9 @@ namespace Inkwave.World
             unchecked
             {
                 foreach (var f in faces)
-                    foreach (float val in new[] { f.origin.x, f.origin.y, f.origin.z, f.su, f.sv })
+                    foreach (double val in new[] { f.oD.x, f.oD.y, f.oD.z, f.suD, f.svD })   // (the double build values, as the JS hashes)
                     {
-                        hsh ^= (uint)(int)Math.Floor((double)val * 100.0 + 0.5);   // JS Math.round: halves go toward +∞ (-12.5 → -12)
+                        hsh ^= (uint)(int)Math.Floor(val * 100.0 + 0.5);   // JS Math.round: halves go toward +∞ (-12.5 → -12)
                         hsh *= 16777619;
                     }
             }
@@ -542,6 +617,11 @@ namespace Inkwave.World
             if (d.kind == "box") { m.min = new Vector3(-d.max.x, d.min.y, -d.max.z); m.max = new Vector3(-d.min.x, d.max.y, -d.min.z); }
             else if (d.kind == "obox") m.center = new Vector3(-d.center.x, d.center.y, -d.center.z);
             else { m.low = new Vector3(-d.low.x, d.low.y, -d.low.z); m.high = new Vector3(-d.high.x, d.high.y, -d.high.z); }
+            // the exact doubles, mirrored the same way (level.js mirrorDef)
+            if (d.dMin != null && d.dMax != null) { m.dMin = new[] { -d.dMax[0], d.dMin[1], -d.dMax[2] }; m.dMax = new[] { -d.dMin[0], d.dMax[1], -d.dMin[2] }; }
+            if (d.dCenter != null) m.dCenter = new[] { -d.dCenter[0], d.dCenter[1], -d.dCenter[2] };
+            if (d.dLow != null) m.dLow = new[] { -d.dLow[0], d.dLow[1], -d.dLow[2] };
+            if (d.dHigh != null) m.dHigh = new[] { -d.dHigh[0], d.dHigh[1], -d.dHigh[2] };
             return m;
         }
     }
