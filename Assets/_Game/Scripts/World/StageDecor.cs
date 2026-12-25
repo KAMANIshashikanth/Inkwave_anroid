@@ -132,6 +132,7 @@ namespace Inkwave.World
         void drawFor(ScriptableRenderContext ctx, Camera cam)
         {
             if (cam.cameraType != CameraType.Game && cam.cameraType != CameraType.SceneView) return;
+            if (MarinaReflection.isReflection(cam) && !MarinaReflection.reflectsDecor) return;   // (flags stay out of the mirror below ultra)
             if (mpb == null) mpb = new MaterialPropertyBlock();
             foreach (var c in cloth)
             {

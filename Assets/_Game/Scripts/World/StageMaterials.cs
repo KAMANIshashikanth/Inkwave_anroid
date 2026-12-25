@@ -108,6 +108,7 @@ namespace Inkwave.World
             if (tex != null) mat.SetTexture("_BaseMap", tex);
             if (unlit) mat.EnableKeyword("PROP_UNLIT");
             if (m.defineList != null && System.Array.IndexOf(m.defineList, "HZ_GULL") >= 0) mat.EnableKeyword("PROP_GULL");
+            if (o.name == "palms:fronds") mat.EnableKeyword("PROP_SWAY");   // decor.js frondMaterial (onBeforeCompile: the sway attribute)
             if (m.clearcoat > 0 && !unlit)
             {
                 mat.EnableKeyword("PROP_COAT");

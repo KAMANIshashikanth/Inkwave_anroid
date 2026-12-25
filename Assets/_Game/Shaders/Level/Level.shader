@@ -63,6 +63,7 @@ Shader "Inkwave/Level"
                 float _BaseRough;
                 float _AO;
             CBUFFER_END
+            float4 _InkLamps[12]; float _InkLampN; float4 _InkLampCol;   // dusk lamp pools (globals: World/LevelView.setLamps)
             float4 _TeamA, _TeamB;      // linear team colours (global per match)
             float _InkClock;
             // murals (LevelView.setMurals): atlas rect (x0, w, y0, h), placement on the face in metres (x0, xLen, y0, yLen;
@@ -775,11 +776,23 @@ Shader "Inkwave/Level"
                 brdf.specular *= 1.0 - 0.7 * gInk;
                 brdf.grazingTerm = lerp(brdf.grazingTerm, 0.35, gInk);
 
-                // direct light (the sun; dusk lamp pools join here once a stage has decor lamps)
+                // direct light: the sun, then the dusk lamp pools
                 float3 dDiff = 0, dSpec = 0, ccSpec = 0;
                 Light mainL = GetMainLight(TransformWorldToShadowCoord(i.positionWS), i.positionWS, half4(1, 1, 1, 1));
                 inkDirect(mainL.direction, mainL.color * (mainL.distanceAttenuation * mainL.shadowAttenuation), wn, V, brdf,
                           ccRough, ccF0, ccF90, dDiff, dSpec, ccSpec);
+                // levelMaterial.js LAMP_LIGHTS: at dusk the street lamps (Halyard's decor.lamps) pool warm light on the deck —
+                // each bulb a punctual light through the same BRDF, windowed to LAMP_R = 10 m, no shadows. _InkLampCol is
+                // three's colour / π, like the sun (World/LevelView.setLamps).
+                for (int li = 0; li < 12; li++)
+                {
+                    if (li >= (int)_InkLampN) break;
+                    float3 lw = _InkLamps[li].xyz - i.positionWS;
+                    float d2 = dot(lw, lw);
+                    if (d2 > 100.0) continue;
+                    float lwK = saturate(1.0 - d2 * d2 / 10000.0);
+                    inkDirect(normalize(lw), _InkLampCol.rgb * (lwK * lwK / max(d2, 0.35)), wn, V, brdf, ccRough, ccF0, ccF90, dDiff, dSpec, ccSpec);
+                }
 
                 // indirect: SH = hemisphere + IBL irradiance. INK_LIGHT_MAPS: ink keeps its hue in shade (the blue sky's
                 // ambient is applied hue-neutral to the pigment)

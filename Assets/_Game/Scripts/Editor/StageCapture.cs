@@ -53,6 +53,9 @@ namespace Inkwave.EditorTools
                 StageEnvironment.envGlobals(sj, dressing.GetComponent<StageOwner>().materials);
                 dressing.GetComponent<StageDecor>()?.setTeamColors(new[] { Ctx.hex("#ff8a14"), Ctx.hex("#2f5bff") });
                 LevelView.setMurals(dressing.GetComponent<StageOwner>().materials.muralTexture(), sj.murals?.table);
+                LevelView.setLamps(level, sj.night);
+                // marina stages: the planar reflection at the web twins' tier (webshots.mjs: medium; -captureQuality low = none)
+                if (MarinaReflection.isMarina(layout)) MarinaReflection.setup(cam, dressing, ArgValue("-captureQuality") ?? "medium");
             }
             Debug.Log($"[Inkwave] capture: layout {level.layoutHash}, AO {(view.lightmap != null ? "on" : "off")}, texlib {(texlib ? Texlib.size.ToString() : "off")}");
             LevelView.setTeamColors(Ctx.hex("#ff8a14"), Ctx.hex("#2f5bff"));
@@ -103,7 +106,21 @@ namespace Inkwave.EditorTools
             {
                 cam.fieldOfView = fov;
                 ThreeSpace.cameraLookAt(cam, from, look, Vector3.up);
+                MarinaReflection.renderNow();   // (marina stages: the mirror for this pose first)
                 GreyBoxTools.Capture(cam, System.IO.Path.Combine(dir, $"{id}_{name}.png"));
+                if (ArgValue("-captureReflDump") != null && MarinaReflection.texture != null)
+                {
+                    // the mirror itself (alpha = coverage), encoded to 8-bit sRGB for a look
+                    var src = MarinaReflection.texture;
+                    var tmp = RenderTexture.GetTemporary(src.width, src.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                    Graphics.Blit(src, tmp);
+                    var prev = RenderTexture.active; RenderTexture.active = tmp;
+                    var tex = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
+                    tex.ReadPixels(new Rect(0, 0, src.width, src.height), 0, 0); tex.Apply();
+                    RenderTexture.active = prev; RenderTexture.ReleaseTemporary(tmp);
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, $"{id}_{name}_refl.png"), tex.EncodeToPNG());
+                    Object.DestroyImmediate(tex);
+                }
                 string v(Vector3 p) => $"[{p.x.ToString(System.Globalization.CultureInfo.InvariantCulture)},{p.y.ToString(System.Globalization.CultureInfo.InvariantCulture)},{p.z.ToString(System.Globalization.CultureInfo.InvariantCulture)}]";
                 poses.Add($"{{\"name\":\"{name}\",\"from\":{v(from)},\"look\":{v(look)},\"fov\":{fov.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}");
             }

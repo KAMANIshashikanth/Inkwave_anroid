@@ -2,6 +2,7 @@
 // colour × vertex colour × map, roughness, metalness, clear coat, emissive, alpha test, side) and MeshBasicMaterial
 // (PROP_UNLIT) through URP. Colours arrive linear. Transparent materials set the blend / zwrite properties.
 // PROP_GULL: environment.js HZ_VERT_BEGIN_GULL — wings flap / glide in object space (aPhase in TEXCOORD1.x, _StageTime).
+// PROP_SWAY: decor.js frondMaterial — palm fronds sway in the wind (the `sway` weight in TEXCOORD1.x, _StageTime).
 Shader "Inkwave/Prop"
 {
     Properties
@@ -45,6 +46,13 @@ Shader "Inkwave/Prop"
             p.y += flap * glide * side * 0.62 * smoothstep(0.08, 0.35, side);
             p.y -= 0.12 * side * side;
         #endif
+        #if PROP_SWAY
+            float sway = phase;
+            float sph = p.x * 0.37 + p.z * 0.29;
+            p.x += sin(_StageTime * 1.6 + sph) * 0.07 * sway;
+            p.z += cos(_StageTime * 1.25 + sph * 1.3) * 0.06 * sway;
+            p.y += sin(_StageTime * 2.1 + sph * 2.0) * 0.045 * sway * sway;
+        #endif
             return p;
         }
         float4 propAlbedo(float4 vc, float2 uv)
@@ -73,7 +81,7 @@ Shader "Inkwave/Prop"
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
             #pragma multi_compile_fog
             #pragma multi_compile_local _ PROP_UNLIT
-            #pragma multi_compile_local_vertex _ PROP_GULL
+            #pragma multi_compile_local_vertex _ PROP_GULL PROP_SWAY
             #pragma multi_compile_local_fragment _ PROP_COAT
             #if PROP_COAT
                 #define _CLEARCOAT 1

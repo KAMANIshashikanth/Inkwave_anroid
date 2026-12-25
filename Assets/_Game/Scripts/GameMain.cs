@@ -142,9 +142,13 @@ namespace Inkwave
                 StageEnvironment.envGlobals(sj, owner.materials);
                 StageDecor.instance?.setTeamColors(G.teamColors);
                 LevelView.setMurals(owner.materials.muralTexture(), sj.murals?.table);
+                LevelView.setLamps(G.level, sj.night);   // main.js _applyNight → setLevelLamps (dusk lamp pools)
+                // marina stages: the planar reflection on medium and up (environment.js _renderReflection; low = none)
+                if (MarinaReflection.isMarina(G.level.layout)) MarinaReflection.setup(cam, stageDressing, G.quality.id);
                 return;
             }
             LevelView.setMurals(null, null);
+            LevelView.setLamps(G.level, 0);
             Debug.LogWarning($"[inkwave] no stage bake for {stageId}/{stageTime} — stand-in environment");
             sun.type = LightType.Directional;
             sun.intensity = 1.3f;

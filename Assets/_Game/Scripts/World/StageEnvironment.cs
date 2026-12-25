@@ -231,6 +231,7 @@ namespace Inkwave.World
         public static void dispose()
         {
             StageGrade.dispose();
+            MarinaReflection.dispose();
             if (volumeGo != null) Object.Destroy(volumeGo);
             if (profile != null) Object.Destroy(profile);
             if (skyMat != null) Object.Destroy(skyMat);

@@ -63,6 +63,30 @@ namespace Inkwave.World
             Shader.SetGlobalVector("_TeamB", b.linear);
         }
 
+        // levelMaterial.js setLevelLamps: the bulb positions of the stage's street lamps (decor.js _buildLamps placement:
+        // mirrored pairs, the arm reaching 0.92 m toward the arena centre, the bulb 4.9 m over the ground) and their warm
+        // colour × LAMP_I × the environment's night factor k (0 = off). Only Halyard has decor lamps.
+        public static void setLamps(Level level, float k)
+        {
+            const int MAX_LAMPS = 12; const float LAMP_I = 16;
+            var pts = new System.Collections.Generic.List<Vector2>();
+            var L = level?.layout?.lamps;   // (layout.decor.lamps)
+            if (k > 0.01f && L != null) { foreach (var p in L) pts.Add(p); foreach (var p in L) pts.Add(-p); }
+            int n = Mathf.Min(MAX_LAMPS, pts.Count);
+            var a = new Vector4[MAX_LAMPS];
+            for (int i = 0; i < n; i++)
+            {
+                float x = pts[i].x, z = pts[i].y;
+                var three = new Vector3(x + 0.92f * (x > 0 ? -1 : 1), Mathf.Max(0, level.groundHeight(x, z)) + 4.9f, z);
+                var u = ThreeSpace.toUnity(three);   // (the level shader lights in Unity's world)
+                a[i] = new Vector4(u.x, u.y, u.z, 0);
+            }
+            Shader.SetGlobalVectorArray("_InkLamps", a);
+            Shader.SetGlobalFloat("_InkLampN", n);
+            Color c = Ctx.hex("#ffc48a").linear * (LAMP_I * k / Mathf.PI);
+            Shader.SetGlobalVector("_InkLampCol", new Vector4(c.r, c.g, c.b, 0));
+        }
+
         // the stage's mural / signage atlas + its placement table (murals.js, from the stage bake); null = no murals.
         // Missing rows take levelMaterial.js's defaults.
         public static void setMurals(Texture tex, StageLoader.MuralRow[] rows)

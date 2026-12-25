@@ -197,6 +197,7 @@ namespace Inkwave.World
         static void enqueue(ScriptableRenderContext ctx, Camera cam)
         {
             if (pass == null || (cam.cameraType != CameraType.Game && cam.cameraType != CameraType.SceneView)) return;
+            if (MarinaReflection.isReflection(cam)) return;   // the mirror stays linear HDR: the sea composites it before the grade
             var cd = cam.GetUniversalAdditionalCameraData();
             if (cd == null || cd.scriptableRenderer == null) return;
             mat.SetFloat("_Aspect", cam.aspect);
