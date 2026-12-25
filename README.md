@@ -64,9 +64,9 @@ Current status, the end-to-end list of finished tasks and everything that remain
 | M1 | Playable core on Tidewater Plaza: level, physics, player, camera, ink, squid, Spritzer + bomb, bots, Turf War, HUD | done; phone test passed ("no lag") |
 | M2 | Procedural squidkid (rig + animation) | done for now: model, rig, full animation, weapon models; phone test passed. Faithful material port (cloth graphics, lid/mouth rig, parallax iris) deferred to polish |
 | M3 | All 12 weapons, 15 subs, 19 specials | done: all 12 mains, 15 subs and 19 specials (smoke PASS each); phone gate passed (19/19 specials on the device) |
-| M4 | All 7 stages, props, environment, textures | in progress: all 7 stages dressed from the web build, day and dusk (props, decor, murals, sea + marina water with planar reflection, sky + clouds, scenery, animation, cloth, spawn pads, bloom, wet-ink coat, lamp pools, grade + tone map); layouts baked from the JS with web-exact hashes; stages rotate between matches. Left: APK size budget, phone verdict |
-| M5 | FX + procedural audio | — |
-| M6 | Menus, HUD, map, locker | — |
+| M4 | All 7 stages, props, environment, textures | in progress: all 7 stages dressed from the web build, day and dusk (props, decor, murals, sea + marina water with planar reflection, sky + clouds, scenery, animation, cloth, spawn pads, bloom, wet-ink coat, lamp pools, grade + tone map); layouts baked from the JS with web-exact hashes; the stage select picks stage and time. Left: phone verdict |
+| M5 | FX + procedural audio | in progress: audio done (Task 11) — every SFX (201, incl. the kit sounds) and the 6 menu / battle / results songs baked from audio.js / music.js in Chrome, played by `AudioSystem` / `MusicPlayer` (voice caps, merge window, 3D rolloff, ducking, ambience). Left: FX (Task 10), phone listen |
+| M6 | Menus, HUD, map, locker | in progress: UI foundation (Task 12: fonts decoded from the WOFF2, icons + stage art baked) and the menus (Task 14: title over an attract match, main, mode, stage select, loadout, settings incl. touch + camera controls, how-to, credits, pause, results, profile + XP, Android back, pause on backgrounding). Left: full HUD + minimap (Task 13), showcase (Task 15), locker |
 | M7 | Zone Control, Boss mode | — |
 | M8 | Mobile polish, release build | — |
 

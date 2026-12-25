@@ -7,7 +7,8 @@ progress, and what remains. Read it first in a new session.
 - **The evidence log** (per task: files, commands, captures, smoke results, commits): `docs/PORT_LOG.md`
 - **The project overview + milestone table:** `README.md`
 
-Last updated: 2026-12-26, after Task 8 (all 7 stages dressed) and Task 9 step 1 (stage rotation). Round 2 (Task 7 +
+Last updated: 2026-12-26 (second session), after Tasks 11 (audio), 12 (UI foundation) and 14 (menus + game flow), done on branch `menus-audio`.
+Earlier the same day: Task 8 (all 7 stages dressed) and Task 9 (stage rotation, APK size). Round 2 (Task 7 +
 Task 8 layouts / kelpline) was finished by Claude after the implementer left it uncommitted.
 
 ---
@@ -58,8 +59,8 @@ it must not be committed.
 | M2 | Procedural squidkid (baked meshes, full character.js animation) | **done**; phone passed ("too good"). Material polish deferred → Task 18 |
 | M3 | All 12 mains, 15 subs, 19 specials | **done**; phone gate 19/19 specials PASS |
 | M4 | All 7 stages, props, environment, textures | **in progress**: all 7 stages dressed day + dusk (Task 8 done), stages rotate between matches; left: Task 9 size budget + the phone gate (§5) |
-| M5 | FX + procedural audio | not started (Tasks 10–11) |
-| M6 | UI: fonts/icons, full HUD, minimap, menus, showcase | not started (Tasks 12–15) |
+| M5 | FX + procedural audio | **in progress**: audio done (Task 11); FX (Task 10) and the phone listen left |
+| M6 | UI: fonts/icons, full HUD, minimap, menus, showcase | **in progress**: UI foundation (Task 12) + menus and flow (Task 14) done; full HUD (13), showcase (15), locker and the phone touch check left |
 | M7 | Zone Control (+ optional Boss) | not started (Tasks 16–17) |
 | M8 | Mobile polish, release | not started (Task 19) + the optimisation pass (§7) |
 
@@ -89,6 +90,9 @@ Each one is verified: compile check, build, smoke PASS, a log record and a commi
 | 8.l | lockgate + marina water (`Sea.shader` MARINA, `Waterline.shader`, RG hull field, cloud panorama, far cube) | ff3427e | smoke 53.8 / 54.5 |
 | 8.h | halyard, dusk lamp pools (`Level.shader` LAMP_LIGHTS), palm sway (`PROP_SWAY`), planar reflection (`MarinaReflection`, medium+) | 24d5fbe | smoke 52.0 / 52.6; lockgate with reflection 44.9 |
 | 9.1 | stage × time rotation between matches (temporary), teardown; GPU leak fix (stage meshes, level mesh, AO) | 612dbf3 | `t9-rotate` 14 switches, graphics memory flat ~335 MB |
+| 11 | Audio: `Tools/bake/pages/audio.*` bakes audio.js / music.js (201 SFX incl. kit sounds, 6 songs as intro + seamless loop) → `Resources/Audio`; `AudioSystem` (voice caps, merge window, 3D rolloff, taper), `MusicPlayer` (scheduled loops, beat-matched changes, duck), main.js event → sound wiring + ambience | branch `menus-audio` | smoke t11 PASS, 0 missing clips |
+| 12 | UI foundation: `Tools/bake/woff2.mjs` (WOFF2 → TTF, no user files needed), `Tools/bake/pages/ui-art.*` (two-tone icons, glyphs, logo splats, stage art), `UiTheme`, `UiKit`, `UiIcons` | branch `menus-audio` | Chrome TTF = WOFF2 render; icon contact sheet |
+| 14 | Menus + flow: title over an attract match, main, mode, stage select, loadout, settings (touch + camera tab, button size / opacity / left-handed), how-to, credits (MIT), pause, results + XP; `Settings` → `colorsplash.settings`, `Profile`; Android back; pause on backgrounding; `Dev/MenuWalk.cs` | branch `menus-audio` | menu walk 16:9 + 20:9 PASS (17 screens, 0 errors); persistence relaunch ok |
 
 ## 5. In progress — Task 9 (M4 close): what is left
 
@@ -117,16 +121,15 @@ The full instructions are in the plan; this is the condensed to-do list.
     swimWake (the ink wake in `Level.shader`: `uWake*` / `uSwimH/F`);
   - `FxStubs.cs` is the contract;
   - smoke with roller / charger / booyah; keep the fps drop under 10 %.
-- **Task 11 — Audio (M5 close):**
+- **Task 11 — Audio (M5 close):** DONE except the phone listen (§4).
   - bake audio.js / music.js through OfflineAudioContext in Chrome → WAV + `audio.json`;
   - port `AudioSystem` (48 voices, 24 loops), `MusicPlayer` and the mixer;
   - smoke must log 0 `missing clip`;
   - the user listens on the phone.
-- **Task 12 — UI foundation:** **ask the user for the TitanOne + Rubik TTF files** (woff2 cannot be converted
-  here). Bake the icons, art and map thumbnails in the browser; add `UiIcons`, `UiTheme` and `UiUtil`.
+- **Task 12 — UI foundation:** DONE (§4; the fonts were decoded from the repo WOFF2, no user files needed). Bake the icons, art and map thumbnails in the browser; add `UiIcons`, `UiTheme` and `UiUtil`.
 - **Task 13 — Full HUD:** hud.js (replaces `HudLite`), minimap, diorama, Super Jump UI; test 16:9 and 20:9 layouts;
   touch check.
-- **Task 14 — Menus and flow:**
+- **Task 14 — Menus and flow:** DONE except the phone touch / backgrounding check (§4, §10).
   - title → setup → loadout → match → results, plus settings persistence (`PlayerPrefs` `colorsplash.settings`),
     credits (MIT + "Original game: INKWAVE by Jayden Davis") and pause on app backgrounding;
   - remove the day/dusk rotation;
@@ -204,6 +207,9 @@ Known costs and hitch sources, in rough order:
   rest positions, and so on.
 
 ## 10. Waiting on the user
+
+- **Menus + audio on the phone (Tasks 11 + 14):** navigate every menu by touch, play a match, press home mid-match (expect the pause menu, then resume with sound), and listen (shots, splats, swim, music, the judge drum roll). APK: `Builds/Android/ColorSplash.apk`.
+- Merge branch `menus-audio` into `main` when happy (nothing pushed).
 
 - The phone verdict on Task 7 (does Tidewater with the full dressing feel smooth enough by touch, day and dusk?) and
   a first look at kelpline (the APK built in round 2 has both; until the menus, use the smoke args or the editor's
