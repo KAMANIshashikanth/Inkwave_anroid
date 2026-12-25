@@ -105,6 +105,7 @@ game rotates stage × time (`GameMain.startMatch`, temporary until the menus) wi
    incremental packaging left 20 MB of holes in the APK, so builds now start from a fresh one: **142.9 MB (136 MiB), under
    budget** (step 2 done for size). LZ4HC made it worse (309 MB: the APK's deflate packs the stage bytes far tighter). Next levers if needed: dedupe the prop atlas `t0` (the same 2048² in 6 stages), prop LOD on
    the low tier, zones-only lightmaps until Task 16.
+   With the audio + menus (Tasks 11–14) it reached 155.3 MB; Android audio overrides and the stage texture dedupe (`Tools/bake/dedupe-stage-tex.mjs`, `Resources/Stages/_shared`) bring it to **147.6 MB**. Re-run the dedupe after any stage export.
 2. **Texture memory per stage on the low tier** (step 2): not measured on the device yet.
 3. **Phone gate (step 3):** the user plays at least 3 stages by touch (the rotation brings a new stage each match).
    The Task 7 verdict is also still pending (§10).
