@@ -7,7 +7,8 @@ progress, and what remains. Read it first in a new session.
 - **The evidence log** (per task: files, commands, captures, smoke results, commits): `docs/PORT_LOG.md`
 - **The project overview + milestone table:** `README.md`
 
-Last updated: 2026-10-31, after Task 7 part 2c (commit `c8e6e96`).
+Last updated: 2026-12-25, after round 2 (Task 7 closed; Task 8 steps 1–2 and kelpline). The implementer left round 2
+uncommitted on 2026-11-15; Claude took over at the user's request, verified, fixed and committed it.
 
 ---
 
@@ -38,6 +39,9 @@ All paths are relative to `D:\color_splash\Inkwave_anroid`. Run git only inside 
 | Smoke (Windows) | `powershell -ExecutionPolicy Bypass -File Tools/smoke.ps1 -Tag <tag> [-Weapon id] [-Subs id,…] [-Special id] [-Time dusk] [-Roster random]` | `<tag> exit 0 PASS`; `Builds/Smoke/<tag>/summary.txt` + `player.log` show `fps: avg …  errors 0` |
 | Stage capture (editor batch, no `-nographics`) | `Unity.exe -batchmode -quit -projectPath . -executeMethod Inkwave.EditorTools.StageCapture.Tidewater -captureOut Builds/Captures/<dir> [-captureTime dusk] [-captureTexlib off] [-captureDressing off]` | PNGs in `<dir>` |
 | Web reference shot | `node Tools/bake/browser.mjs --angle d3d11 --url "/reference/inkwave/index.html?map=tidewater&time=day&autostart=300&quality=high" --shot <png> --wait 3 --eval "<async js: wait for __inkwave.match.state==='playing', pose __inkwave.rig.cinematic(p,p,l,l,1e6), await 2.5 s, __inkwave.R.render(), return canvas.toDataURL()>"` | a plain CDP screenshot of the game is blank, so read the canvas |
+| Layout hashes (all stages) | `Unity.exe -batchmode -quit -nographics -projectPath . -executeMethod Inkwave.EditorTools.LayoutCheck.All -logFile Builds\layoutcheck_all.log` | `layout-hash summary: 12/12` |
+| Other stage / no bloom | smoke `-Map kelpline`, `-Bloom off`; capture `StageCapture.Stage -captureStage <id>` | |
+| Web twins of a capture | `node Tools/bake/webshots.mjs --poses <dir>/poses.json --map <id> --time day\|dusk --out <dir>/web` | `<dir>/web_<pose>.png` per pose (same camera, same test ink from `splats.json`) |
 | Stage export (bake) | `node Tools/bake/browser.mjs stage "stage=<id>&time=day\|dusk&quality=low" --angle d3d11 --timeout 560` | `exported … objects …` → `Assets/_Game/Resources/Stages/<id>/` |
 | Texlib slot table | `node --import ./Tools/bake/register.mjs Tools/bake/texlib-slots.mjs` | `texlib_slots.json: 50 slots` |
 | Phone autopilot | install with `adb -s FMA6GMKN7DEMKB5H install -r Builds/Android/ColorSplash.apk`, then `am start -n com.zoiko.colorsplash/com.unity3d.player.UnityPlayerGameActivity -e unity "'-smoketest -smoketest-seconds 90 -smoketest-timescale 2 [-smoketest-time dusk\|-smoketest-special id]'"`, poll `/storage/emulated/0/Android/data/com.zoiko.colorsplash/files/summary.txt` (`Tools/phone-smoke.sh` does this per special) | `PASS`, fps avg; min fps is polluted by the smoke screenshots |
@@ -53,7 +57,7 @@ it must not be committed.
 | M1 | Playable core on Tidewater: level, physics, player, camera, ink, squid, bots, Turf War, HUD-lite | **done**; phone passed ("no lag") |
 | M2 | Procedural squidkid (baked meshes, full character.js animation) | **done**; phone passed ("too good"). Material polish deferred → Task 18 |
 | M3 | All 12 mains, 15 subs, 19 specials | **done**; phone gate 19/19 specials PASS |
-| M4 | All 7 stages, props, environment, textures | **in progress**: Tidewater done except the items in §5. Other six stages = Task 8 |
+| M4 | All 7 stages, props, environment, textures | **in progress**: Tidewater (Task 7 closed) and kelpline dressed, day + dusk; all 7 layouts baked (12/12 hashes). Left: saltpan, lockgate, terraces, crossmarket, halyard (§5), then Task 9 |
 | M5 | FX + procedural audio | not started (Tasks 10–11) |
 | M6 | UI: fonts/icons, full HUD, minimap, menus, showcase | not started (Tasks 12–15) |
 | M7 | Zone Control (+ optional Boss) | not started (Tasks 16–17) |
@@ -77,42 +81,34 @@ Each one is verified: compile check, build, smoke PASS, a log record and a commi
 | 7.2a | Murals in `Level.shader`; `StageAnimator` (boats, buoys, gulls + wing flap, ferris wheel, lighthouse); `StageGrade` (renderer.js grade + Khronos neutral tone map, render-graph pass) | `7ca1a9b` | smoke t7f 55.4 / 58.3; paving 144/106/102 vs web 141/100/87 |
 | 7.2b | Sea: `Inkwave/Env/Sea` (open-sea SEA_VERT/FRAG), env uniforms as globals, deck distance field bake | `c77d5d6` | smoke t7g |
 | 7.2c | `Inkwave/Env/Scenery` (patchScenery HZ_*), lighthouse beam, cloth (instanced, team colours), spawn pads + barriers (`StageDecor`); **post fix**: URP post off (UberPost double-gamma) | `fc62a3d` | smoke t7j 53.4 / 55.1; phone t7j day 45.0 / dusk 43.2 fps, 0 errors (`c8e6e96`) |
+| 7.3 | Bloom (UnrealBloom, medium+ tiers), wet-ink coat (INK_LIGHTS / INK_LIGHT_MAPS / INK_SHADE), ambient probe fix (was ~1.9× bright), HDR captures, HDR glow vertex colours; 3 poses × day/dusk vs web (`Builds/Captures/r3-tidewater-*`) | cad927d | smoke t7k 39.9 / 38.3 (on battery; same-day baseline 38.0 / 39.1) |
+| 8.1–2 | `Tools/bake/layouts.mjs` → `Resources/Stages/<id>/layout.json`, `World/LayoutData.cs`, double-precision build geometry, `GameMain.startMap`, `-smoketest-map`; `TidewaterLayout.cs` removed | bfccd82 | `LayoutCheck.All` 12/12 hashes |
+| 8.k | kelpline: stage export day + dusk, `StageBlink` (blinking lamps), grates (`Level.shader` GRATE) | 89ff8e5 | smoke t8-kelpline 36.8 / 36.2, both teams ink |
 
-## 5. In progress — Task 7 (Tidewater fully dressed): what is left
+## 5. In progress — Task 8 (the other stages): what is left
 
-What is done: every scene object of the web stage is drawn, lit, animated and team-coloured, with the web game's grade
-and tone mapping, for day and dusk. What remains:
+Done: all 7 layouts (turf + 5 zones variants) load from `layout.json` with web-exact hashes; Tidewater and kelpline are
+dressed and playable (`-smoketest-map kelpline`). Task 7 is closed (log: "Task 7 (part 3)").
 
-1. **Bloom** (renderer.js `UnrealBloomPass`, `BLOOM = [0.28, 0.45, 2.4]` or the theme's `grade.bloom`; medium/high
-   tiers only, so the phone on low does not need it). Add it to `StageGrade` as extra render-graph passes before the
-   grade blit. Do **not** use URP's Bloom: URP post must stay off (see pitfalls).
-2. **Dusk lamp pools** in `Level.shader` (levelMaterial.js `LAMP_LIGHTS` + `setLevelLamps`: up to 12 bulbs from
-   `layout.decor.lamps`, mirrored, warm `#ffc48a` × 16 × night). The layout's decor lamps must reach C#.
-3. **Ink coat look** — levelMaterial/inkShading `INK_LIGHTS` / `INK_LIGHT_MAPS` / `INK_SHADE` (tamed grazing Fresnel,
-   hue-neutral ambient, rich shade fill). URP's clear coat has a fixed F0 and F90, so grazing ink reads paler than on
-   the web.
-4. **See-through window** (levelMaterial `uSeeOn` …: geometry in front of the player dissolves). It could also go
-   with the HUD in Task 13.
-5. Not needed on Tidewater but needed by other stages (Task 8): spinner / blink instanced props (`props:spin:*`,
-   `props:blink`, which StageLoader currently merges as static), palm frond sway (`decor.js` frondMaterial, `sway`
-   attribute), grate blocks (`Level.buildGeometry` filter, GRATE material), marina water (Halyard).
-6. **Plan step 3:** 3 poses × day/dusk side by side against the web (only the paving pose is logged so far).
-7. **Phone gate (plan step 5):** autopilot passed (45.0 / 43.2 fps). **Waiting for the user's own verdict** after
-   playing day and dusk by touch.
+1. **Per stage, in order: saltpan, lockgate, terraces, crossmarket, halyard.** Stage export day + dusk
+   (`browser.mjs stage …`), port what the stage uses (check its sources and the export's object list), smoke
+   `-Map <id> -Tag t8-<id>` day + dusk (both teams' turf > 0), captures + web twins
+   (`StageCapture.Stage -captureStage <id>` then `webshots.mjs`), log, commit.
+2. Features still unported that later stages need: spinner props (`props:spin:*`, StageLoader merges them as static
+   today), palm frond sway (decor.js frondMaterial, `sway` attribute), Halyard's marina water (GLSL_SEA_MARINA, planar
+   reflection) + props-marina-*, and the **dusk lamp pools** (levelMaterial.js `LAMP_LIGHTS` / `setLevelLamps`: only
+   Halyard has `decor.lamps`, so they land with Halyard; `inkDirect` in Level.shader is the hook).
+3. **See-through window** (levelMaterial `uSeeOn` …): deferred to Task 13 (HUD). The Tidewater `spawn` capture pose shows
+   why: the web cuts a window in the loggia wall.
+4. **Phone gate:** the Task 7 verdict is still pending (§10). An APK with Tidewater + kelpline is built (101 MiB, `Builds/Android/ColorSplash.apk`).
 
 ## 6. Remaining tasks (8 → 19), in order
 
 The full instructions are in the plan; this is the condensed to-do list.
 
-- **Task 8 — The other six stages**, in this order: kelpline, saltpan, lockgate, terraces, crossmarket, halyard.
-  - Bake the layouts with Node (`Tools/bake/layouts.mjs` → `Resources/Stages/<id>/layout.json`) and load them with
-    `World/LayoutData.cs`. Do both the turf and zones variants.
-  - Oracle: the layout hash must equal `assets/lightmaps/<id>.json`; check Tidewater through the JSON path first.
-  - Per stage: run the stage export for day + dusk (it reuses Task 7's exporter as-is; `Stages/<id>/colliders.<mode>.json`
-    comes from `pages/colliders.js`), port any stage-specific shader, smoke `-Map <id>`, capture against the web,
-    commit.
-  - `GameMain` currently hard-codes `Tidewater.build()`. Add `startMap` and `-smoketest-map`.
-  - Halyard needs marina water (GLSL_SEA_MARINA, planar reflection) and props-marina-*.
+- **Task 8 — the remaining five stages** (layouts and kelpline done, see §5): saltpan, lockgate, terraces,
+  crossmarket, halyard. Halyard needs marina water (GLSL_SEA_MARINA, planar reflection), props-marina-* and the dusk
+  lamp pools.
 - **Task 9 — M4 close:** rotate maps × times each match (temporary until the menus), APK size and texture memory
   budget (APK under 150 MB), phone gate with at least 3 stages played by the user.
 - **Task 10 — FX (M5):**
@@ -154,7 +150,10 @@ Known costs and hitch sources, in rough order:
 - the 512 texlib set and all stages' `.zones` lightmaps ship in the Android build: strip them;
 - first-use shader compiles (add a warm-up), per-frame allocations in specials (`G.actors.ToArray` …) and the
   `StageDecor` cloth draws (a new MaterialPropertyBlock per batch);
-- the smoke's own screenshots freeze the phone about 0.5 s, so ignore min fps in phone summaries.
+- the smoke's own screenshots freeze the phone about 0.5 s, so ignore min fps in phone summaries;
+- bloom costs about 2.8 fps on the Windows iGPU (medium / high tiers only; the phone's low tier skips it);
+- every stage's dressing ships in Resources (kelpline adds 50 MB on disk; the Windows build is 428 MB): strip the
+  zones-only and desktop-only data on Android, and consider loading stages from AssetBundles / Addressables.
 
 ## 8. Decisions in force (do not re-open)
 
@@ -188,10 +187,20 @@ Known costs and hitch sources, in rough order:
   Cloth is drawn from `beginCameraRendering` with `[ExecuteAlways]` so that captures see it.
 - **Headless Chrome:** use `--angle d3d11`; the web game reaches `playing` after about 45 s. A CDP screenshot of the
   game is blank: render, then read the canvas.
+- **HDR vertex colours:** props.js `glow` pieces multiply their vertex colour by up to 6 so they bloom. Any exporter or
+  loader that stores colours in 8 bits clips them (the stage exporter now writes half floats for those meshes).
+- **Unity SH:** `SphericalHarmonicsL2.AddDirectionalLight` evaluates to about 2× straight on; project the ambient
+  probe by hand (StageEnvironment.ambientSH).
+- **Frame-rate records** depend on the laptop's power state: on battery the same build runs ~30 % slower. Before
+  calling a regression, rebuild the previous commit and rerun it under the same conditions.
+- **Captures** render into an HDR target (GreyBoxTools.Capture); an 8-bit target clamps the frame before bloom and
+  tone mapping.
 - More in `docs/PORT_LOG.md` and plan §A4: layout-hash parity, partial-class init order, kit registration, skinned
   rest positions, and so on.
 
 ## 10. Waiting on the user
 
-- The phone verdict on Task 7 (does Tidewater with the full dressing feel smooth enough by touch, day and dusk?).
+- The phone verdict on Task 7 (does Tidewater with the full dressing feel smooth enough by touch, day and dusk?) and
+  a first look at kelpline (the APK built in round 2 has both; until the menus, use the smoke args or the editor's
+  Inkwave ▸ Play menu to pick kelpline).
 - Later: font files (Task 12), Boss mode yes/no (Task 17), release keystore + icon art (Task 19).

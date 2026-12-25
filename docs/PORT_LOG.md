@@ -135,3 +135,51 @@
 - Smoke: `t7j` PASS 53.4 fps, `t7j-dusk` PASS 55.1 fps, errors 0 (Windows).
 - Commit: fc62a3d
 - Phone autopilot (CPH2371, APK 103 MB, `Builds/PhoneSmoke/t7j-{day,dusk}/`): day PASS fps avg 45.0, dusk PASS 43.2, errors 0 (part 1: 40.8 / 38.2 — URP post off pays for the new shaders). Renders as on Windows.
+
+## Review by Claude (verifier) – round 2 – 2026-12-25
+- State found: the implementer worked on round 2 on 2026-11-15 and stopped without committing, without a PORT_LOG record and without a report. Its Tidewater smoke folders (`Builds/Smoke/t7k*`) were empty; its `Editor/PlayLaunch.cs` notes that Windows Smart App Control blocked the unsigned player on its side. The user asked Claude to take over. The tree was backed up as a patch before anything was touched.
+- Reran everything on the leftover tree: `Tools/cc.ps1` exit 0; fresh Windows build Succeeded; the layout hash check (12/12, below) reproduced; every smoke reran (records below). Read every changed file against the JS.
+- Accepted as written: the UnrealBloom port (kernels 6…22, merged bilinear taps, radius-warped mip weights, additive ONE/ONE as three's premultiplied AdditiveBlending), the wet-ink coat (INK_LIGHTS / INK_LIGHT_MAPS / INK_SHADE line by line), the ambient-probe fix in `StageEnvironment` (SH projected by hand: `AddDirectionalLight` gave about 2× straight on, so every shade was about 1.9× too bright), the HDR capture target in `GreyBoxTools.Capture`, the layout bake + double-precision build geometry, grates, `StageBlink` (= props.js `update()` blink branch), the kelpline export.
+- Bug found and fixed by Claude: the stage exporter stored vertex colours as UNorm8, but props.js `glow` pieces multiply their colour by 1.4–6 so lamps and lit signs pass the bloom threshold. Clipped to 1, kelpline's crane floodlights never bloomed at dusk (the web's do). `pages/stage.js` now writes half-float colours for meshes with a component above 1; `StageLoader`'s instance merge handles both formats. Tidewater re-exported: only `geo/g0`, `geo/g4` change (its re-exported textures differed only in text antialiasing, so the committed ones were kept).
+- Frame rate: the laptop ran on battery (Balanced plan) during this review, so the 2026-10-31 records (53.4 / 55.1) are not comparable. A baseline was rebuilt from `f444f1d` under the same conditions (`Builds/Smoke/base-t7k*`): 38.0 day / 39.1 dusk. Bloom alone costs about 2.8 fps (`ab-nobloom` 41.5 vs `ab-bloom` 38.7, new `-smoketest-bloom off` / `smoke.ps1 -Bloom off`).
+- Tooling added for the comparisons: `Tools/bake/webshots.mjs` replays StageCapture's `poses.json` in the web game in one page load (`browser.mjs` shot mode now saves `{ name: dataURL }` results as `<png>_<name>.png`); StageCapture writes `splats.json` (position, radius, team, blob seed, kind) and the web side pauses the match, clears the paint and replays the same splats with StageCapture's team colours, so ink compares like for like; new Tidewater pose `ink_graze`.
+- Kept from the implementer, outside the round's scope but harmless: `Editor/PlayLaunch.cs` (Inkwave ▸ Play ▸ stage / time in the editor), a dev-build trace of the local player's special lifecycle, and a special-gauge label in `HudLite` (stand-in until hud.js, Task 13).
+
+## Task 7 (part 3): bloom, wet-ink coat, ambient fix, HDR glow colours (closes Task 7) – 2026-12-25 (implementer 2026-11-15; finished and verified by Claude)
+- Files: created `Shaders/Post/Bloom.shader` + `BloomBlur.hlsl` (`Hidden/Inkwave/Bloom`: three's UnrealBloomPass — luminosity high pass at half resolution, five halved mips blurred H then V with kernels 6/10/14/18/22, composite `3 × strength × lerpBloomFactor(1.0 … 0.2)` added onto the frame), `Resources/ShaderRefs/Hidden_Inkwave_Bloom.mat`; modified `World/StageGrade.cs` (bloom as render-graph passes before the grade blit, theme `grade.bloom` else renderer.js `BLOOM = [0.28, 0.45, 2.4]`; only enqueued on tiers with bloom, so the phone's low tier pays nothing), `World/StageEnvironment.cs` (bloom flag; ambient probe = three's diffuse irradiance / π: hemisphere into the constant + y terms, the IBL cube cosine-convolved in L2 by hand), `Shaders/Level/Level.shader` (inkShading.js INK_LIGHTS / INK_LIGHT_MAPS / INK_SHADE / INK_EMISSIVE: three's clear coat with a free F0 / F90 = 0.04→0.055–0.07 / 1→0.3 on ink, pigment specular × (1 − 0.7 ink), F90 0.35, hue-neutral ambient, rich shade fill, coat reflection pushed to a neutral sheen and tinted by the pigment; the file also carries the `GRATE` variant used by kelpline), `Editor/GreyBoxTools.cs` (captures render into an HDR target, so bloom and tone mapping see what the game sees), `Editor/GameBuilds.cs`, `Tools/bake/pages/stage.js` + `World/StageLoader.cs` (half-float colours for glow meshes, see the review above), `Resources/Stages/tidewater/geo/g0, g4` (re-exported), `GameMain.cs` + `Dev/SmokeTest.cs` + `Tools/smoke.ps1` (`-smoketest-bloom off`).
+- Comparison set (plan step 3): `Builds/Captures/r3-tidewater-{day,dusk}/` — Unity `tidewater_<pose>.png`, web `web_<pose>.png` (same camera, same test ink, web tier medium = bloom on, no GTAO), side by side in `sbs/<pose>.png`. Poses: intro (overview), spawn (loggia), paving (the square), plus art, steps, mural, ink_close, ink_graze. Day: the same frame to the eye (sky, sea, buildings, paving, shadows). Dusk: same light, sea glitter and lit windows; Unity's lighthouse beam happened to face the camera (rotation phase). Ink (`ink_graze`, `paving`, day and dusk): splat for splat the same shapes; the coat's gloss, colour at grazing angles and dusk self-light match. Known gaps: the `spawn` pose looks into the loggia's back wall on both sides (the web cuts a see-through window: deferred to Task 13); `ink_close` is blocked by a balustrade on both sides.
+- Dusk lamp pools (levelMaterial.js `LAMP_LIGHTS` / `setLevelLamps`): only Halyard has `decor.lamps` (maps.js); every other stage's list is empty. Moved to Halyard (Task 8).
+- See-through window: deferred to Task 13 (with the HUD).
+- Smoke (Windows, laptop on battery; baseline rebuilt from `f444f1d` the same day: 38.0 / 39.1): `t7k` PASS fps avg 39.9, `t7k-dusk` PASS 38.3, `t7k-rand` PASS 38.9 (random roster), errors 0, no exceptions in `player.log`. Bloom's own cost ≈ 2.8 fps (A/B above).
+- Android: development APK `Builds/Android/ColorSplash.apk` 106 254 037 bytes (101 MiB; the Task 7.2 APK was 108 019 897). It carries Tidewater and kelpline; not run on the phone in this round (adb had no device).
+- Phone verdict on Task 7: pending user.
+- Commit: cad927d
+
+## Task 8 (steps 1–2): stage layouts baked from the JS, hash parity – 2026-12-25 (implementer 2026-11-15; verified by Claude)
+- Files: created `Tools/bake/layouts.mjs` (Node: imports maps.js `MAP_LAYOUTS` + variants.js as they are and writes `Resources/Stages/<id>/layout.json` for the 7 offline stages: pieces with their `onlyIn` / `notIn` tags, exact JS doubles, decor, intro / art cameras, and the web lightmap hashes as the oracle), `World/LayoutData.cs` (`load(id, mode)` → the LayoutDef MapKit builds, `MapKit.layoutFor` per mode); modified `World/Level.cs` (blocks, faces, the hidden-face test and the layout checksum built in double from the bake's doubles, as level.js does; the runtime keeps float copies), `World/MapKit.cs`, `World/StageColliders.cs` (double colliders), `Editor/LayoutCheck.cs` (`All`: every stage × mode → `Builds/layout-hashes.txt`), `GameMain.cs` (`startMap`, layout from JSON), `Dev/SmokeTest.cs` (`-smoketest-map`); removed `World/Stages/Tidewater/TidewaterLayout.cs` (the JSON path gives the same hash: 8b3b5d82); `Resources/Stages/<id>/colliders.<mode>.json` for every stage.
+- Hashes (`Unity -batchmode -nographics -executeMethod Inkwave.EditorTools.LayoutCheck.All`, `Builds/layoutcheck_all.log`, rerun by Claude 2026-12-25): 12/12 match.
+
+| stage | mode | colliders | ours | `assets/lightmaps` | result |
+|---|---|---|---|---|---|
+| tidewater | turf | 422 | 8b3b5d82 | 8b3b5d82 | MATCH |
+| tidewater | zones | 420 | 8b3b5d82 | 8b3b5d82 | MATCH |
+| kelpline | turf | 428 | b32d4f | b32d4f | MATCH |
+| halyard | turf | 265 | 8b73ef0e | 8b73ef0e | MATCH |
+| halyard | zones | 297 | b0cbb34 | b0cbb34 | MATCH |
+| saltpan | turf | 565 | d1571727 | d1571727 | MATCH |
+| saltpan | zones | 597 | bd48ff24 | bd48ff24 | MATCH |
+| crossmarket | turf | 503 | 4c3e801e | 4c3e801e | MATCH |
+| crossmarket | zones | 521 | dc8fa198 | dc8fa198 | MATCH |
+| lockgate | turf | 290 | ed964d0f | ed964d0f | MATCH |
+| terraces | turf | 307 | bde9c16 | bde9c16 | MATCH |
+| terraces | zones | 319 | a44900f2 | a44900f2 | MATCH |
+
+- Tidewater through the JSON path: smokes `t7k*` above.
+- Commit: bfccd82
+
+## Task 8 (step 3): kelpline – 2026-12-25 (implementer 2026-11-15; finished and verified by Claude)
+- Bake: `node Tools/bake/browser.mjs stage "stage=kelpline&time=day|dusk&quality=low" --angle d3d11` → `Resources/Stages/kelpline/`: 30 objects, 29 meshes (32.3 MB), 26 materials, 9 textures, 544 392 triangles.
+- Stage-specific features kelpline uses (checked in `stages/kelpline/*.js` and the export's object list): 12 blinking lamps (`props:blink` → created `World/StageBlink.cs`, StageLoader keeps them one object per instance; exporter writes the per-lamp colour / rate / phase / lo / hi), grates (the reefer rack's catwalk → `Level.shader` `GRATE`: levelMaterial.js bar grating, alpha-tested holes, double-sided, no shadow, out of the depth prepass; `World/LevelView.cs` builds the grate mesh), glow props at HDR (floodlights, the fix above). Not used by kelpline: spinners, palm fronds, marina water.
+- Captures: `Builds/Captures/r3-kelpline-{day,dusk}/` (art, intro, spawn, mid; Unity vs web in `sbs/`). Same stage, cranes, containers, ship, sea, sky; at dusk the crane floodlights and lit windows bloom on both sides. The web frames show the paused match's kids on the pad.
+- Smoke: `t8-kelpline` PASS fps avg 36.8, `t8-kelpline-dusk` PASS 36.2, errors 0; both teams' turf above 0 (day: alpha 33.9 % / bravo 27.4 %; dusk: alpha 27.3 % / bravo 22.1 %) — the bots navigate kelpline.
+- Commit: 89ff8e5
