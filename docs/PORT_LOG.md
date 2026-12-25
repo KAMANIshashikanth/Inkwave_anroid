@@ -191,3 +191,15 @@
 - Smoke (laptop on mains): `t8-saltpan` PASS fps avg 55.5 (alpha 33.9 % / bravo 29.0 %), `t8-saltpan-dusk` PASS 57.5 (16.7 % / 37.6 %), errors 0; Tidewater regression `t8s-tide` PASS 56.4. Windows build 480.7 MB.
 - Order change: lockgate also uses marina water (`layout.water = 'marina'`, like Halyard), so the marina port (GLSL_SEA_MARINA, planar reflection, far cube, hull field, waterline strips) is done once for lockgate + halyard; terraces and crossmarket come first.
 - Commit: see the next commit (`feat(stage): saltpan …`)
+
+## Task 8 (step 3): terraces – 2026-12-26 (Claude)
+- Bake: `browser.mjs stage "stage=terraces&time=day|dusk&quality=low"` → `Resources/Stages/terraces/`: 37 objects, 36 meshes (31.5 MB), 28 materials, 9 textures, 597 768 triangles (48 MB on disk). Nothing new to port: no spinners, blinking lamps, grates, palms or marina water in the export (`stages/terraces/*.js` checked; its stage surfaces and murals go through the existing texlib slot table and mural atlas).
+- Captures `Builds/Captures/r3-terraces-{day,dusk}/` (art, intro, spawn, mid; `sbs/`): the hill town, church, terraces, sea and sky as the web, day (golden light) and dusk.
+- Smoke: `t8-terraces` PASS fps avg 53.8 (alpha 49.3 % / bravo 26.5 %), `t8-terraces-dusk` PASS 54.6 (49.2 % / 19.7 %), errors 0.
+- Commit: the `feat(stage): terraces` commit.
+
+## Task 8 (step 3): crossmarket – 2026-12-26 (Claude)
+- Bake: `browser.mjs stage "stage=crossmarket&time=day|dusk&quality=low"` → `Resources/Stages/crossmarket/`: 39 objects, 38 meshes (47.0 MB), 28 materials, 9 textures, 819 463 triangles (63 MB on disk) — the heaviest stage so far (optimisation pass: prop LOD on the low tier). Uses cloth flags + banners (StageDecor, as Tidewater) and the chain-link `props:fence` material (the generic prop material handles it); the tram is static dressing. No spinners, blinking lamps, grates, palms or marina water.
+- Captures `Builds/Captures/r3-crossmarket-{day,dusk}/`: Market Hall, clock tower, terraced houses, tram tracks, harbour as the web. The `spawn` pose is blocked by an arch panel on both sides.
+- Smoke: `t8-crossmarket` PASS fps avg 50.8 (35.8 % / 23.6 %), `t8-crossmarket-dusk` PASS 52.7 (31.3 % / 21.6 %), errors 0. Windows build 610.0 MB (every stage's dressing in Resources).
+- Commit: the `feat(stage): crossmarket` commit.
