@@ -144,11 +144,26 @@ namespace Inkwave.World
             return mat;
         }
 
+        [System.Serializable] class SharedEntry { public string key, name; }
+        [System.Serializable] class SharedMap { public SharedEntry[] entries; }
+        static System.Collections.Generic.Dictionary<string, string> _shared;
+        // Stages/_shared/tex.json: "<stage>/<file>" → the shared texture's name
+        static System.Collections.Generic.Dictionary<string, string> sharedTex()
+        {
+            if (_shared != null) return _shared;
+            _shared = new System.Collections.Generic.Dictionary<string, string>();
+            var j = Resources.Load<TextAsset>("Stages/_shared/tex");
+            if (j != null) foreach (var e in JsonUtility.FromJson<SharedMap>(j.text).entries ?? new SharedEntry[0]) _shared[e.key] = e.name;
+            return _shared;
+        }
+
         public Texture2D texture(string file)
         {
             if (string.IsNullOrEmpty(file)) return null;
             if (texs.TryGetValue(file, out var t)) return t;
             t = Resources.Load<Texture2D>($"Stages/{s.id}/tex/{file}");
+            // textures identical across stages live once in Stages/_shared (Tools/bake/dedupe-stage-tex.mjs)
+            if (t == null && sharedTex().TryGetValue($"{s.id}/{file}", out var shared)) t = Resources.Load<Texture2D>($"Stages/_shared/tex/{shared}");
             if (t == null) Debug.LogWarning($"[inkwave] stage texture missing: {s.id}/tex/{file}");
             else
             {
