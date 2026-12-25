@@ -210,7 +210,6 @@ Known costs and hitch sources, in rough order:
 ## 10. Waiting on the user
 
 - **Menus + audio on the phone (Tasks 11 + 14):** navigate every menu by touch, play a match, press home mid-match (expect the pause menu, then resume with sound), and listen (shots, splats, swim, music, the judge drum roll). APK: `Builds/Android/ColorSplash.apk`.
-- Merge branch `menus-audio` into `main` when happy (nothing pushed).
 
 - The phone verdict on Task 7 (does Tidewater with the full dressing feel smooth enough by touch, day and dusk?) and
   a first look at kelpline (the APK built in round 2 has both; until the menus, use the smoke args or the editor's
