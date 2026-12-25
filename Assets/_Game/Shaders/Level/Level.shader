@@ -5,10 +5,11 @@
 // ink, metalness), the pattern overlays (court markings, hazard edges, spawn chevrons, planter grass) and the modelled
 // detail (grime, coping, ramp grooves, container rust, stair wear, wall streaks, boatyard drain), contact darkening, the
 // full ink layer (B-spline atlas reconstruction close up, meniscus / team-seam height field → normal, fresh/dry gloss,
-// texlib gel micro-surface, ripples, lip / body colour, halo), lit through URP's PBR with a clear wet coat, baked AO.
+// texlib gel micro-surface, ripples, lip / body colour, halo), lit through URP's base BRDF plus three's clear coat with
+// inkShading.js INK_LIGHTS / INK_LIGHT_MAPS / INK_SHADE (tamed coat Fresnel, hue-neutral ambient, rich shade fill), baked AO.
 // Murals / signage from the stage's mural atlas (murals.js via the stage bake: _Mural + the 12-row placement table).
-// Without the texlib (bake missing) a plain mottled surface stands in. Swim wakes, dusk lamps and the see-through
-// window arrive with their milestones (wakes: Task 10).
+// Without the texlib (bake missing) a plain mottled surface stands in. Swim wakes, dusk lamps (Halyard, the only stage
+// with decor lamps) and the see-through window arrive with their milestones (wakes: Task 10, see-through: Task 13).
 //
 // The mesh sits under the Z-mirrored world root, so Unity world space is three space mirrored: any cross product of
 // world vectors flips sign — the face bitangent is -cross(N, T) here (three: cross(N, T)). Patterns keyed to world
@@ -23,6 +24,7 @@ Shader "Inkwave/Level"
         _BaseRough ("Base roughness", Float) = 0.82
         _Light ("Baked AO", 2D) = "white" {}
         _AO ("AO amount", Float) = 0
+        _Cull ("Cull", Float) = 2   // 0 off (grates: levelMaterial.js opts.grate → DoubleSide), 2 back
     }
     SubShader
     {
@@ -32,6 +34,7 @@ Shader "Inkwave/Level"
         {
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
+            Cull [_Cull]
 
             HLSLPROGRAM
             #pragma target 3.5
@@ -43,9 +46,9 @@ Shader "Inkwave/Level"
             #pragma multi_compile_fog
             #pragma multi_compile_local_fragment _ INK_RIPPLES
             #pragma multi_compile_local_fragment _ USE_TEXLIB
+            #pragma multi_compile_local_fragment _ GRATE
             #pragma require 2darray
 
-            #define _CLEARCOAT 1
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
@@ -223,6 +226,16 @@ Shader "Inkwave/Level"
             {
                 return normalize(T * (nTS.x * strength) + B * (nTS.y * strength) + N * nTS.z);
             }
+            // texlib.js texlibCoverage: grate alpha for an alpha test — crisp anti-aliased holes up close; as the openings drop
+            // below pixel size the bars thicken (mip-aware) until the grate reads solid, so it never shimmers or vanishes
+            float texlibCoverage(float a, float2 uv, float texSize)
+            {
+                float2 dx = ddx(uv) * texSize, dy = ddy(uv) * texSize;
+                float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+                float sharp = saturate((a - 0.5) / max(fwidth(a), 1e-4) + 0.5);
+                float far = saturate(a * (1.0 + 1.6 * max(lod, 0.0)));
+                return lerp(sharp, far, smoothstep(-0.5, 0.8, lod));
+            }
             float texlib_vn(float2 p)
             {
                 float2 i = floor(p), f = p - i; float2 u = f * f * (3.0 - 2.0 * f);
@@ -270,6 +283,48 @@ Shader "Inkwave/Level"
                 return v;
             }
 
+            // ---- three's clear coat (MeshPhysicalMaterial, vendor/three build: BRDF_GGX_Clearcoat, EnvironmentBRDF, the
+            // Fcc composite) with a free F0 / F90 — URP's own coat fixes them at 0.04 / 1, which inkShading.js INK_LIGHTS
+            // overrides. URP's lights carry three's intensity / π and its BRDF drops Lambert's 1/π, so the coat's GGX
+            // (which keeps three's units) is scaled by π to sit on the same scale as URP's diffuse.
+            float inkSchlick(float f0, float f90, float c)
+            {
+                float fresnel = exp2((-5.55473 * c - 6.98316) * c);
+                return f0 * (1.0 - fresnel) + f90 * fresnel;
+            }
+            float inkCoatGGX(float3 N, float3 L, float3 V, float rough, float f0, float f90)
+            {
+                float a = rough * rough, a2 = a * a;
+                float3 H = SafeNormalize(L + V);
+                float NoL = saturate(dot(N, L)), NoV = saturate(dot(N, V)), NoH = saturate(dot(N, H)), VoH = saturate(dot(V, H));
+                float gv = NoL * sqrt(a2 + (1.0 - a2) * NoV * NoV);
+                float gl = NoV * sqrt(a2 + (1.0 - a2) * NoL * NoL);
+                float vis = 0.5 / max(gv + gl, 1e-6);
+                float dn = NoH * NoH * (a2 - 1.0) + 1.0;
+                return inkSchlick(f0, f90, VoH) * vis * a2 / (dn * dn);   // F·V·D × π (D's 1/π cancels)
+            }
+            // DEVIATION: three samples its DFG LUT (dfgLUT) for EnvironmentBRDF; this is the analytic fit three used before
+            // the LUT (Karis' mobile approximation) — same curve to within a few percent.
+            float2 inkDFG(float NoV, float rough)
+            {
+                const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+                const float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
+                float4 r = rough * c0 + c1;
+                float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+                return float2(-1.04, 1.04) * a004 + r.zw;
+            }
+
+            // One punctual light through the level material: URP's base BRDF (diffuse + pigment specular) plus three's coat.
+            // Also used by the dusk lamp pools (levelMaterial.js LAMP_LIGHTS) when a stage has decor lamps.
+            void inkDirect(float3 L, float3 col, float3 N, float3 V, BRDFData brdf, float ccRough, float ccF0, float ccF90,
+                           inout float3 dDiff, inout float3 dSpec, inout float3 ccSpec)
+            {
+                float3 rad = col * saturate(dot(N, L));
+                dDiff += brdf.diffuse * rad;
+                dSpec += brdf.specular * DirectBRDFSpecular(brdf, N, L, V) * rad;
+                ccSpec += rad * inkCoatGGX(N, L, V, ccRough, ccF0, ccF90);
+            }
+
             half4 frag(Varyings i) : SV_Target
             {
                 float3 vWNorm = normalize(i.normalWS);
@@ -277,6 +332,19 @@ Shader "Inkwave/Level"
                 float2 fsz = i.uv2.zw;
                 float pattern = i.uv2.x;
                 bool wallF = abs(vWNorm.y) < 0.5;
+            #if GRATE
+                // levelMaterial.js GRATE: bar grating — 4 cm bars on a 7 cm pitch one way, 2 cm cross-bars every 20 cm; holes
+                // are cut out (the grate's sides stay solid)
+                {
+                    float gw = fwidth(fu.x) + 1e-4;
+                    float bx = 1.0 - smoothstep(0.02 - gw, 0.02 + gw, abs(frac(fu.x / 0.07 + 0.5) - 0.5) * 0.07);
+                    float by = 1.0 - smoothstep(0.01 - gw, 0.01 + gw, abs(frac(fu.y / 0.2 + 0.5) - 0.5) * 0.2);
+                    float edge = 1.0 - smoothstep(0.05, 0.06, min(min(fu.x, fsz.x - fu.x), min(fu.y, fsz.y - fu.y)));
+                    float solid = max(max(bx, by), edge);
+                    if (wallF) solid = 1.0;
+                    if (solid < 0.5) discard;
+                }
+            #endif
                 float3 T = normalize(i.tanWS.xyz - vWNorm * dot(i.tanWS.xyz, vWNorm));
                 float3 Bt = MIRROR_SIGN * cross(vWNorm, T);
                 const float3 MIR = float3(1.0, 1.0, MIRROR_SIGN);
@@ -335,6 +403,9 @@ Shader "Inkwave/Level"
                     gTexPaint = tt.x > 1.5 ? saturate(ts.albedo.a * 1.45) : 1.0;
                     rough = ts.orm.g;
                     gTexN = ts.normal; gTexORM = ts.orm; gTexStr = tt.y;
+                #if GRATE
+                    if (texlibCoverage(ts.albedo.a, fu * tl.y, _TexSize) < 0.5 && !vertical) discard;
+                #endif
                 }
                 if (pattern < 0.5) {
                 } else if (pattern < 1.5) {
@@ -655,20 +726,25 @@ Shader "Inkwave/Level"
             #endif
                 float3 wn = normalize(nBase - slope.x * T - slope.y * Bt);
 
-                // ---- lighting: URP PBR with a clear wet coat over the ink
-                InputData inputData = (InputData)0;
-                inputData.positionWS = i.positionWS;
-                inputData.positionCS = i.positionCS;
-                inputData.normalWS = wn;
-                inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(i.positionWS);
-                inputData.shadowCoord = TransformWorldToShadowCoord(i.positionWS);
-                inputData.fogCoord = i.fogCoord;
-                inputData.bakedGI = SampleSH(wn);
-                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
-                inputData.shadowMask = half4(1, 1, 1, 1);
+                // ---- lighting: URP's PBR base layer + three's clear wet coat over the ink, with inkShading.js INK_LIGHTS /
+                // INK_LIGHT_MAPS / INK_SHADE (tamed coat Fresnel, hue-neutral ambient, rich shade fill)
+                float3 V = GetWorldSpaceNormalizeViewDir(i.positionWS);
+                float2 sUV = GetNormalizedScreenSpaceUV(i.positionCS);
+                const float3 LW = float3(0.2126, 0.7152, 0.0722);
 
-                // glossy wet coat on ink (sharp while fresh, satin once dry)
+                // INK_LIGHTS: glossy wet coat (sharp while fresh, satin once dry); roughness widened where the ink normal
+                // varies faster than the pixel grid (no sparkle)
+                float3 cdu = ddx(wn), cdv = ddy(wn);
+                float kern = min(0.3 * (dot(cdu, cdu) + dot(cdv, cdv)), 0.18);
                 float cr = lerp(lerp(0.06, 0.028, gFresh), 0.022, gWake);
+                float ccRough = min(sqrt(sqrt(cr * cr * cr * cr + kern)), 1.0);
+                float r4 = rough * rough * rough * rough;
+                rough = lerp(rough, min(sqrt(sqrt(r4 + kern)), 1.0), gInk);
+                // flatter Fresnel on the coat: a little more reflection head-on, far less at grazing angles, so the team
+                // colour survives a low gameplay camera instead of washing out to sky-white
+                float ccF0 = lerp(0.04, 0.055 + 0.015 * gFresh, gInk);
+                float ccF90 = lerp(1.0, 0.3, gInk);
+
                 SurfaceData surf = (SurfaceData)0;
                 surf.albedo = base;
                 surf.metallic = gTexORM.b * (1.0 - gInk);
@@ -677,21 +753,72 @@ Shader "Inkwave/Level"
                 surf.normalTS = float3(0, 0, 1);
                 surf.occlusion = 1;
                 surf.alpha = 1;
-                // a little self-light keeps ink loud in shadow and at dusk (stronger in the thick body)
+                // INK_EMISSIVE: a little self-light keeps ink loud in shadow and at dusk (stronger in the thick body)
                 surf.emission = gInkCol * gInk * _InkGlow * (0.75 + 0.35 * gInkS);
-                surf.clearCoatMask = gInk;
-                surf.clearCoatSmoothness = 1.0 - sqrt(cr);
-                // baked ambient occlusion: full on sky / indirect light, a touch (0.4) on the sun's diffuse so contact shadows
-                // read in daylight. URP's occlusion only reaches indirect light, so the direct share rides on the albedo and is
-                // divided back out of the occlusion (indirect diffuse = albedo × bao, direct diffuse = albedo × mix(1, bao, 0.4))
+                // baked ambient occlusion: full on sky / indirect light (and the coat's reflection, as three's aomap_fragment),
+                // a touch (0.4) on the sun's diffuse so contact shadows read in daylight. The direct share rides on the albedo
+                // and is divided back out of the indirect occlusion (indirect diffuse = albedo × bao,
+                // direct diffuse = albedo × mix(1, bao, 0.4))
+                float bao = 1.0;
                 if (_AO > 0.0 && i.uv0.z >= 0.0)
                 {
-                    float bao = lerp(1.0, SAMPLE_TEXTURE2D(_Light, sampler_Light, i.uv0.zw).r, _AO);
+                    bao = lerp(1.0, SAMPLE_TEXTURE2D(_Light, sampler_Light, i.uv0.zw).r, _AO);
                     float m = lerp(1.0, bao, 0.4);
                     surf.albedo *= m;
                     surf.occlusion = bao / max(m, 1e-3);
                 }
-                half4 col = UniversalFragmentPBR(inputData, surf);
+
+                BRDFData brdf;
+                InitializeBRDFData(surf, brdf);
+                // INK_LIGHTS: the coat carries the gloss; the pigment layer underneath only adds a soft sheen (keeps the hue
+                // pure). three's specularF90 maps to URP's environment grazing term.
+                brdf.specular *= 1.0 - 0.7 * gInk;
+                brdf.grazingTerm = lerp(brdf.grazingTerm, 0.35, gInk);
+
+                // direct light (the sun; dusk lamp pools join here once a stage has decor lamps)
+                float3 dDiff = 0, dSpec = 0, ccSpec = 0;
+                Light mainL = GetMainLight(TransformWorldToShadowCoord(i.positionWS), i.positionWS, half4(1, 1, 1, 1));
+                inkDirect(mainL.direction, mainL.color * (mainL.distanceAttenuation * mainL.shadowAttenuation), wn, V, brdf,
+                          ccRough, ccF0, ccF90, dDiff, dSpec, ccSpec);
+
+                // indirect: SH = hemisphere + IBL irradiance. INK_LIGHT_MAPS: ink keeps its hue in shade (the blue sky's
+                // ambient is applied hue-neutral to the pigment)
+                float3 irr = SampleSH(wn);
+                irr = lerp(irr, dot(irr, LW).xxx, 0.7 * gInk);
+                float3 iDiff = irr * brdf.diffuse;
+                // INK_SHADE (three: before the AO multiply): pigment in shade glows through its own body — more fill, and a
+                // richer (never browner) hue
+                if (gInk > 0.0)
+                {
+                    float dL = dot(dDiff, LW), iL = dot(iDiff, LW);
+                    float shade = 1.0 - smoothstep(0.1, 0.6, dL / max(dL + iL, 1e-5));
+                    float3 c2 = gInkCol * gInkCol;
+                    float3 rich = c2 * (dot(gInkCol, LW) / max(dot(c2, LW), 1e-4));
+                    float3 idRich = rich * (iL / max(dot(gInkCol, LW), 1e-4));
+                    float3 id = lerp(iDiff, idRich, 0.5 * shade) * (1.0 + 0.6 * shade);
+                    iDiff = lerp(iDiff, id, gInk);
+                }
+                float NoV = saturate(dot(wn, V));
+                float3 R = reflect(-V, wn);
+                float3 iSpec = GlossyEnvironmentReflection(R, i.positionWS, brdf.perceptualRoughness, 1.0, sUV)
+                             * EnvironmentBRDFSpecular(brdf, Pow4(1.0 - NoV));
+                // the coat's reflection. INK_LIGHT_MAPS: stylised wet reflections — pushed toward a neutral sheen so a blue
+                // sky never turns yellow ink olive, then tinted a little by the pigment underneath (a thick coloured gel)
+                float3 ccRad = GlossyEnvironmentReflection(R, i.positionWS, ccRough, 1.0, sUV);
+                if (gInk > 0.0)
+                {
+                    float cl = dot(ccRad, LW);
+                    float3 tint = gInkCol / max(dot(gInkCol, LW), 1e-3);
+                    ccRad = lerp(ccRad, lerp(cl.xxx, cl * min(tint, 2.5), 0.3), 0.6 * gInk);
+                    ccRad *= 1.0 + gInk * (0.25 + 0.3 * gFresh) + gWake * 0.7;
+                }
+                float2 fab = inkDFG(NoV, ccRough);
+                ccSpec += ccRad * (ccF0 * fab.x + ccF90 * fab.y) * bao;
+
+                // three's composite: everything under the coat dims by the coat's Fresnel, then the coat adds on top
+                half4 col = half4(dDiff + dSpec + (iDiff + iSpec) * surf.occlusion + surf.emission, 1);
+                float Fcc = inkSchlick(ccF0, ccF90, NoV);
+                col.rgb = col.rgb * (1.0 - gInk * Fcc) + ccSpec * gInk;
                 col.rgb = min(col.rgb, 5.0);
                 col.rgb = MixFog(col.rgb, i.fogCoord);
                 return half4(col.rgb, 1);

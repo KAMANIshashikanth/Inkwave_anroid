@@ -34,10 +34,17 @@ namespace Inkwave.EditorTools
 
         public static void Capture(Camera cam, string path, int w = 1280, int h = 720)
         {
-            var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
+            // URP builds the camera's intermediate colour target from targetTexture's descriptor, so an 8-bit target
+            // would clamp the frame at 1.0 (no HDR: bloom thresholds above 1 never fire, tone mapping sees clipped
+            // input). Render into an HDR target like the game camera does, then encode to 8-bit sRGB for the PNG.
+            var hdr = new RenderTexture(w, h, 24, RenderTextureFormat.DefaultHDR) { antiAliasing = 4 };
+            var rt = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             cam.aspect = (float)w / h;
-            cam.targetTexture = rt;
+            cam.targetTexture = hdr;
             cam.Render();
+            cam.targetTexture = null;
+            Graphics.Blit(hdr, rt);
+            Object.DestroyImmediate(hdr);
             var prev = RenderTexture.active;
             RenderTexture.active = rt;
             var tex = new Texture2D(w, h, TextureFormat.RGB24, false);

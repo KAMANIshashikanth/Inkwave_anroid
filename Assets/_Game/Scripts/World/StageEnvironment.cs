@@ -2,14 +2,18 @@
 // (sun, hemisphere sky fill, image-based light at scene.environmentIntensity, fog, sky dome, exposure), read from the
 // stage bake (World/StageLoader.cs, Tools/bake/pages/stage.js).
 //
-// three → URP units: three's Lambert divides by π, URP's does not, so the sun's intensity is /π and the hemisphere
-// light becomes radiance (sky above, ground below) × intensity / π. The ambient probe is projected from that
-// hemisphere plus the image-based light (the ENV_PASS sky cube × environmentIntensity): each cube texel is a tiny
-// directional light of weight dω/π, which reproduces three's diffuse IBL (PMREM irradiance / π). The same cube is the
+// three → URP units: three's Lambert divides by π, URP's does not, so the sun's intensity is /π. URP's ambient term is
+// SampleSH(n) × albedo, so the ambient probe must evaluate to three's diffuse irradiance / π: the hemisphere light
+// (mix(ground, sky, 0.5 n.y + 0.5) × intensity / π — exactly the probe's constant + y terms) plus the image-based light
+// (the ENV_PASS sky cube × environmentIntensity, cosine-convolved in L2 and / π, as three's PMREM irradiance). The
+// coefficients are written in the basis SphericalHarmonicsL2.Evaluate uses (1, y, z, x, xy, yz, 3z²−1, xz, x²−y²):
+// AddDirectionalLight is NOT used — a light of intensity 1 there evaluates to 2 straight on (a uniform sky came out
+// ×1.88), which had every shade ~1.9× too bright (measured at dusk against the web, 2026-11-15). The same cube is the
 // default reflection at reflectionIntensity = environmentIntensity.
 // Cubes are baked in three space; Unity's world is three mirrored on Z, so the faces are rearranged on load (+Z ↔ −Z,
 // every face flipped on the axis the mirror reverses).
-// Post as renderer.js: the theme's grade + Khronos neutral tone mapping (StageGrade); bloom not ported yet.
+// Post as renderer.js: UnrealBloom on the medium / high / ultra tiers, then the theme's grade + Khronos neutral tone
+// mapping (StageGrade).
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -141,14 +145,20 @@ namespace Inkwave.World
         }
         static byte[] lastData; static int lastN;
 
-        // ---- ambient probe: hemisphere (radiance sky / ground × I/π) + the env cube × envK, projected as dω/π lights
+        // ---- ambient probe = three's diffuse irradiance / π: hemisphere light + the env cube × envK (see the header)
         static SphericalHarmonicsL2 ambientSH(Cubemap envCube, int n, float envK, StageLoader.LightJ hemi)
         {
             var sh = new SphericalHarmonicsL2();
             Color hs = hemi != null ? lin(hemi.color) * (hemi.intensity / Mathf.PI) : Color.black;
             Color hg = hemi != null && hemi.groundColor != null ? lin(hemi.groundColor) * (hemi.intensity / Mathf.PI) : Color.black;
+            // three HemisphereLight: mix(ground, sky, 0.5 n.y + 0.5) — n.y is the same in Unity's mirrored world
+            for (int c = 0; c < 3; c++) { sh[c, 0] += (hs[c] + hg[c]) * 0.5f; sh[c, 1] += (hs[c] - hg[c]) * 0.5f; }
+            // env cube: L_k = Σ L(ω) Y_k(ω) dω in the real SH basis, then the clamped-cosine convolution / π folded into
+            // Evaluate's unnormalised basis (A_l / π = 1, 2/3, 1/4; Y_k's constant once more)
             byte[] b = envCube != null ? lastData : null;
-            int N = b != null ? lastN : 16, step = Mathf.Max(1, N / 32), face = N * N * 4;
+            if (b == null) return sh;
+            var Lk = new double[3, 9];
+            int N = lastN, step = Mathf.Max(1, N / 32), face = N * N * 4;
             for (int f = 0; f < 6; f++)
                 for (int t = step / 2; t < N; t += step)
                     for (int s = step / 2; s < N; s += step)
@@ -161,28 +171,30 @@ namespace Inkwave.World
                         };
                         float r2 = 1f + sc * sc + tc * tc;
                         float dw = 4f / (N * N) * step * step / (r2 * Mathf.Sqrt(r2));   // texel solid angle
-                        var d = d3.normalized;
-                        Color L = d.y > 0 ? hs : hg;
-                        if (b != null)
-                        {
-                            int q = (f * face + (t * N + s) * 4) * 2;
-                            L += new Color(Mathf.HalfToFloat(System.BitConverter.ToUInt16(b, q)), Mathf.HalfToFloat(System.BitConverter.ToUInt16(b, q + 2)),
-                                           Mathf.HalfToFloat(System.BitConverter.ToUInt16(b, q + 4))) * envK;
-                        }
-                        sh.AddDirectionalLight(ThreeSpace.toUnity(d), L, dw / Mathf.PI);
+                        Vector3 u = ThreeSpace.toUnity(d3.normalized);   // (the probe lives in Unity's world)
+                        float x = u.x, y = u.y, z = u.z;
+                        int q = (f * face + (t * N + s) * 4) * 2;
+                        var L = new Color(Mathf.HalfToFloat(System.BitConverter.ToUInt16(b, q)), Mathf.HalfToFloat(System.BitConverter.ToUInt16(b, q + 2)),
+                                          Mathf.HalfToFloat(System.BitConverter.ToUInt16(b, q + 4))) * envK;
+                        // real SH basis (Evaluate's order: 1, y, z, x, xy, yz, 3z²−1, xz, x²−y²)
+                        double[] Y = { SH_Y[0], SH_Y[1] * y, SH_Y[2] * z, SH_Y[3] * x, SH_Y[4] * x * y, SH_Y[5] * y * z, SH_Y[6] * (3 * z * z - 1), SH_Y[7] * x * z, SH_Y[8] * (x * x - y * y) };
+                        for (int c = 0; c < 3; c++) for (int k = 0; k < 9; k++) Lk[c, k] += L[c] * Y[k] * dw;
                     }
+            for (int c = 0; c < 3; c++) for (int k = 0; k < 9; k++) sh[c, k] += (float)(SH_A[k] * SH_Y[k] * Lk[c, k]);
             return sh;
         }
+        // real SH normalisation constants per coefficient, and the clamped-cosine convolution / π per band (A_l / π)
+        static readonly double[] SH_Y = { 0.282095, 0.488603, 0.488603, 0.488603, 1.092548, 1.092548, 0.315392, 1.092548, 0.546274 };
+        static readonly double[] SH_A = { 1.0, 2.0 / 3, 2.0 / 3, 2.0 / 3, 0.25, 0.25, 0.25, 0.25, 0.25 };
 
         // ---- post
         // URP's own post stays OFF: its uber pass ends with the linear → sRGB conversion when it believes it is last, so
-        // the grade pass after it would encode twice (crushed, over-saturated image). The grade pass is the whole stack.
-        // (renderer.js's bloom — UnrealBloom, medium / high tiers — is not ported yet.)
+        // the grade pass after it would encode twice (crushed, over-saturated image). Bloom + grade are the whole stack.
         static void post(Camera cam, StageLoader.StageJ s, bool bloom)
         {
             var cd = cam.GetUniversalAdditionalCameraData();
             if (cd != null) cd.renderPostProcessing = false;
-            StageGrade.apply(s);
+            StageGrade.apply(s, bloom);
         }
 
         public static void dispose()
