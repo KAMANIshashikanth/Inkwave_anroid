@@ -19,6 +19,7 @@ Shader "Hidden/Inkwave/Grade"
             #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
 
             float _Sat, _Vib, _Contrast, _Lift, _Exposure, _Vignette, _Hurt, _Flash, _Aspect, _ToneExposure;
+            float _ToneOn;   // 0 while the screen FX pass runs after this one (it tone maps at its end: screenfx.js sits before OutputPass)
             float4 _ShadowTint, _HighTint, _HurtColor;
 
             float3 neutralToneMapping(float3 color)
@@ -62,7 +63,7 @@ Shader "Hidden/Inkwave/Grade"
                 c.rgb = lerp(c.rgb, lum.xxx, _Hurt * 0.45);
                 c.rgb *= 1.0 - _Hurt * 0.25 * smoothstep(0.4, 1.2, r);
                 c.rgb += _Flash;
-                return half4(neutralToneMapping(c.rgb), 1.0);
+                return half4(_ToneOn > 0.5 ? neutralToneMapping(c.rgb) : c.rgb, 1.0);
             }
             ENDHLSL
         }

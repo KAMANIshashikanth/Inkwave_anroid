@@ -15,7 +15,7 @@ namespace Inkwave.World
     {
         class Pass : ScriptableRenderPass
         {
-            public Material mat;
+            public Material mat, sfx;
             public Pass() { renderPassEvent = RenderPassEvent.AfterRenderingPostProcessing; requiresIntermediateTexture = true; }
 
             public override void RecordRenderGraph(RenderGraph rg, ContextContainer frame)
@@ -28,7 +28,18 @@ namespace Inkwave.World
                 // a plain target: the camera colour may be multisampled, but the grade's output needs no MSAA storage
                 desc.msaaSamples = MSAASamples.None; desc.bindTextureMS = false;
                 var dst = rg.CreateTexture(desc);
-                rg.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(src, dst, mat, 0), "Inkwave Grade");
+                if (sfx != null)
+                {
+                    // screen FX (Fx/ScreenFx.cs): grade into a half-float target without tone mapping, then the screen FX
+                    // composite tone maps at its end
+                    var hd = desc;
+                    hd.name = "_InkwaveGradeHDR";
+                    hd.format = UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat;
+                    var mid = rg.CreateTexture(hd);
+                    rg.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(src, mid, mat, 0), "Inkwave Grade");
+                    rg.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(mid, dst, sfx, 0), "Inkwave ScreenFx");
+                }
+                else rg.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(src, dst, mat, 0), "Inkwave Grade");
                 res.cameraColor = dst;
             }
         }
@@ -115,6 +126,8 @@ namespace Inkwave.World
         static BloomPass bloomPass;
         static bool bloomOn;
         public static bool active => pass != null;
+        public static Material screenFx;   // Fx/ScreenFx.cs sets it while any screen effect shows (null = idle, no pass)
+        static float toneExposure = 1;
         public static bool skip;   // the perf bench (Dev/SmokeTest -smoketest-bench): leave the grade + bloom passes out
 
         static readonly float[] DefaultBloom = { 0.28f, 0.45f, 2.4f };   // renderer.js BLOOM
@@ -134,6 +147,8 @@ namespace Inkwave.World
             mat.SetVector("_ShadowTint", v(g.uShadowTint, new Vector4(0.975f, 0.99f, 1.035f, 0)));
             mat.SetVector("_HighTint", v(g.uHighTint, new Vector4(1.025f, 1.0f, 0.972f, 0)));
             mat.SetFloat("_ToneExposure", s.exposure);
+            toneExposure = s.exposure;
+            mat.SetFloat("_ToneOn", 1);
             mat.SetFloat("_Hurt", 0); mat.SetFloat("_Flash", 0);
             if (pass == null)
             {
@@ -205,6 +220,10 @@ namespace Inkwave.World
             var cd = cam.GetUniversalAdditionalCameraData();
             if (cd == null || cd.scriptableRenderer == null) return;
             mat.SetFloat("_Aspect", cam.aspect);
+            var sfx = screenFx;
+            mat.SetFloat("_ToneOn", sfx != null ? 0 : 1);
+            if (sfx != null) sfx.SetFloat("uToneExposure", toneExposure);
+            pass.sfx = sfx;
             if (bloomOn) cd.scriptableRenderer.EnqueuePass(bloomPass);
             cd.scriptableRenderer.EnqueuePass(pass);
         }

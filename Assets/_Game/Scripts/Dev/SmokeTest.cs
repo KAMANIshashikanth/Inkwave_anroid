@@ -52,6 +52,8 @@ namespace Inkwave.Dev
             if (Arg("-smoketest-map") is string map) GameMain.startMap = map;
             if (Arg("-smoketest-bloom") == "off") GameMain.noBloom = true;
             if (Arg("-smoketest-fx") == "off") GameMain.noFx = true;
+            if (Arg("-smoketest-screenfx") == "off") GameMain.noScreenFx = true;
+            if (Arg("-smoketest-wake") == "off") GameMain.noWake = true;
             if (Arg("-smoketest-fps") is string fa) GameMain.forceFps = fa == "auto" ? -1 : int.TryParse(fa, out var fv) ? fv : 0;
             if (Arg("-smoketest-roster") == "random")
             {
@@ -130,6 +132,10 @@ namespace Inkwave.Dev
             // your special gauge filling: the FX burst (sparkles + the thin ring at your feet), 0.12 s and 0.3 s after, the first two
             int rd = 0;
             bool holdReady = HasArg("-smoketest-ready-hold");
+            // screen FX moments (Fx/ScreenFx.cs): your splat (ink flood), your respawn (iris reveal), the first two of each
+            int spl = 0, rsp = 0, chg = 0, swn = 0; bool chgSeen = false; float swimT = 0, swimShotAt = -99;
+            Inkwave.Ctx.on("splatted", e => { if (e.victim == (object)G.local && spl < 2) { spl++; addShot(Time.unscaledTime + 0.35f / Time.timeScale, $"screen_splat_{spl}"); addShot(Time.unscaledTime + 1.6f / Time.timeScale, $"screen_splat_{spl}b"); } });
+            Inkwave.Ctx.on("respawn", e => { if (e.actor == (object)G.local && rsp < 2) { rsp++; addShot(Time.unscaledTime + 0.3f / Time.timeScale, $"screen_reveal_{rsp}"); } });
             Inkwave.Ctx.on("special:ready", e => { if (e.actor == (object)G.local && holdReady) BotBrain.holdLocalSpecialUntil = G.time + 1.5f; if (e.actor == (object)G.local && rd < 2) { rd++; addShot(Time.unscaledTime + 0.12f / Time.timeScale, $"ready_{rd}a"); addShot(Time.unscaledTime + 0.3f / Time.timeScale, $"ready_{rd}b"); } });
             int f = 1;
             while (m.state != "playing") yield return null;
@@ -146,6 +152,8 @@ namespace Inkwave.Dev
                 if (bench && Time.unscaledTime - playT0 > 15) { bench = false; yield return Bench(); }
                 if (perf) { perfRec.Sample(); yield return null; continue; }
                 if (m.duration - m.time >= next) { next += shotEvery; yield return Shot($"{k++:00}_play"); }
+                { var lc = G.local; bool sw = lc != null && lc.alive && lc.anim.form == "swim" && new Vector2(lc.vel.x, lc.vel.z).magnitude > 2.5f; swimT = sw ? swimT + Time.deltaTime : 0; if (swimT > 0.3f && swn < 2 && Time.unscaledTime - swimShotAt > 6) { swn++; swimShotAt = Time.unscaledTime; addShot(Time.unscaledTime, $"swim_{swn}"); } }
+                { var wr0 = G.local?.weaponRunner; bool full = wr0 != null && wr0.charging && wr0.charge >= 0.999f; if (full && !chgSeen && chg < 2) { chg++; addShot(Time.unscaledTime + 0.12f / Time.timeScale, $"screen_charge_{chg}"); } chgSeen = full; }
                 if (subShots.Count > 0 && Time.unscaledTime >= subShots[0].at) { var ss = subShots[0]; subShots.RemoveAt(0); yield return Shot(ss.name); }
                 if (firedAt >= 0 && Time.unscaledTime - firedAt > 0.06f && f <= 4) { firedAt = -1; lastFireShot = Time.unscaledTime; yield return Shot($"fire_{f++}"); }
                 yield return null;
@@ -162,6 +170,7 @@ namespace Inkwave.Dev
             if (SubSystem.beaconLandings > 0) Log($"subs: beacon landings x{SubSystem.beaconLandings}");
             if (G.fx is FxSystem fxs) Log("fx: " + fxs.stats());
             if (FxHooks.instance != null) Log("fx hooks: " + FxHooks.instance.stats());
+            if (ScreenFx.instance != null) Log("screenfx: " + ScreenFx.instance.stats());
             Log($"fps: avg {fpsSum / Mathf.Max(1, fpsN):0.0} min {fpsMin:0.0}  errors {errors}");
             if (perfRec != null) { var rep = perfRec.Report(); Log(rep); File.WriteAllText(Path.Combine(outDir, "perf.txt"), rep); perfRec.Dispose(); }
             bool ok = errors == 0 && cov.x > 0 && cov.y > 0;

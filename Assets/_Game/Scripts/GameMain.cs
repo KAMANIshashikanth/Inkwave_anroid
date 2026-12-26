@@ -17,6 +17,8 @@ namespace Inkwave
         public static GameMain instance;
         public Camera cam;
         FxHooks fxHooks;
+        ScreenFx screenFx;
+        SwimWake swimWake;
         public Light sun;
         public TouchControls touch;
         public HudLite hud;
@@ -33,6 +35,7 @@ namespace Inkwave
         public static string startWeapon;   // the local player's main weapon (smoke tests: -smoketest-weapon)
         public static string startSub;      // … and sub (-smoketest-sub; default: the weapon's own)
         public static bool rotateInAutopilot;   // -smoketest-rotate: smoke runs exercise the stage rotation (teardown + rebuild)
+        public static bool noScreenFx, noWake;   // -smoketest-screenfx off / -smoketest-wake off (A/B frame-rate runs)
         public static bool noFx;            // -smoketest-fx off: the stub Fx (no particles, no hooks) for A/B frame-rate runs
         public static bool noBloom;         // -smoketest-bloom off: the tier keeps its bloom setting but the pass is skipped (A/B frame-rate runs)
         public static bool randomRoster;    // -smoketest-roster random: every bot gets a random weapon / sub / special
@@ -72,7 +75,8 @@ namespace Inkwave
             Kits.init();   // kits/index.js: the kit weapons register themselves
             SpecialSystem.init();
             if (cam == null) cam = Camera.main;
-            if (fxs != null) { fxs.cam = cam; fxHooks = new FxHooks(fxs); }
+            if (fxs != null) { fxs.cam = cam; fxHooks = new FxHooks(fxs); if (!noScreenFx) screenFx = new ScreenFx { cam = cam }; }
+            if (!noWake) swimWake = new SwimWake();
             if (cam != null && cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
             applyRenderQuality(touchMode);
             applyFrameCap();
@@ -338,7 +342,7 @@ namespace Inkwave
         {
             G.match?.dispose(); G.match = null;
             G.projectiles?.clear(); G.subs?.dispose(); G.specials?.clear();
-            G.fx?.clear(); fxHooks?.reset();
+            G.fx?.clear(); fxHooks?.reset(); swimWake?.reset();
             levelView?.dispose(); levelView = null;
             G.paint?.dispose(); G.paint = null;
             if (stageDressing != null) Destroy(stageDressing);
@@ -362,7 +366,7 @@ namespace Inkwave
             G.match?.dispose(); G.match = null;
             G.paint.clear();
             G.projectiles.clear();
-            G.fx?.clear(); fxHooks?.reset();
+            G.fx?.clear(); fxHooks?.reset(); swimWake?.reset();
             G.subs.clear();
             G.specials.clear();
         }
@@ -779,6 +783,7 @@ namespace Inkwave
             {
                 G.fx.update(dt);
                 fxHooks?.update(dt);   // main.js: fx.update, then fxHooks.update (both skip a paused match)
+                screenFx?.update(dt);  // every frame (it holds still while paused)
             }
             // map diorama: held map key during live play (or while waiting to respawn) swoops the view overhead
             G.rig.setMap(m != null && !m.attract && !m.paused && m.state == "playing" && (m.controller?.mapHeld ?? false));
@@ -802,6 +807,7 @@ namespace Inkwave
                 G.paint.flush(dt);
             }
             using (Perf.LevelView.Auto()) levelView.update(G.paint);
+            if (m == null || !m.paused) swimWake?.update(dt, G.camPos);   // swimmers' wakes in the ink surface (main.js)
             using (Perf.Hud.Auto()) if (G.mode == "match" && m != null && !m.attract) hud?.update(dt, m, fps);
             using (Perf.Ambience.Auto()) updateAmbience(dt);
             if ((Time.frameCount & 63) == 0) PsoWarmup.poll();

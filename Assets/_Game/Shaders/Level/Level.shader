@@ -80,6 +80,9 @@ Shader "Inkwave/Level"
             float _MurOn;
             float4 _Rip[INK_RIPPLE_N];  // xyz (Unity world) + birth time (paint clock)
             float4 _RipP[INK_RIPPLE_N]; // amplitude (m), wavelength (m), speed (m/s), life (s)
+            // swim wakes (Fx/SwimWake.cs, Unity world): 4 slots × 12 trail points (xyz, time; w -9 = break), each slot's
+            // bounding sphere, the swimmer's head (xyz, mound k) and heading (xyz, speed k); _WakeTime = G.time
+            float4 _Wake[48]; float4 _WakeB[4]; float4 _SwimH[4]; float4 _SwimF[4]; float _WakeTime;
 
             struct Attributes
             {
@@ -731,6 +734,68 @@ Shader "Inkwave/Level"
                         float rFar = 1.0 - smoothstep(0.05, 0.18, length(fwidth(i.positionWS)));
                         slope += float2(dot(rS, T), dot(rS, Bt)) * gInk * rFar;
                         gWake = max(gWake, saturate(rG * 0.5) * gInk * rFar);
+                    }
+                    if (gInk > 0.01)
+                    {
+                        // swim wakes (levelMaterial.js): the ink itself ripples where a squid swims. Each trail segment sheds
+                        // an expanding ripple (a stadium around the path — their envelope opens into the V-wake) and the
+                        // submerged body pushes up a glossy mound with a small bow ridge at speed. Height field → analytic
+                        // gradient in the face plane. (Unity world: the mirror keeps every distance and dot product.)
+                        float3 P = i.positionWS;
+                        float3 wS = 0; float wG = 0.0;
+                        [loop] for (int s = 0; s < 4; s++)
+                        {
+                            float4 Bd = _WakeB[s];
+                            if (Bd.w <= 0.0 || distance(P, Bd.xyz) > Bd.w) continue;
+                            [loop] for (int j = 0; j < 11; j++)
+                            {
+                                float4 A0 = _Wake[s * 12 + j], A1 = _Wake[s * 12 + j + 1];
+                                if (A0.w < -1.0 || A1.w < -1.0) continue;
+                                float3 ab = A1.xyz - A0.xyz;
+                                float t = saturate(dot(P - A0.xyz, ab) / max(dot(ab, ab), 1e-6));
+                                float age = _WakeTime - lerp(A0.w, A1.w, t);
+                                if (age <= 0.0 || age > 1.15) continue;
+                                float3 D = P - (A0.xyz + ab * t);
+                                D -= vWNorm * dot(D, vWNorm);
+                                float d = length(D);
+                                float r = 0.1 + age * 0.95, w = 0.075 + age * 0.085;
+                                float x = d - r;
+                                float env = exp(-x * x / (w * w));
+                                if (env < 0.003) continue;
+                                float fade = 1.0 - age / 1.15;
+                                fade *= fade * smoothstep(0.0, 0.05, age);
+                                float amp = 0.0135 * fade;
+                                float dh = amp * env * (-2.0 * x / (w * w) * cos(x * 25.0) - 25.0 * sin(x * 25.0));
+                                wS += D * (dh / max(d, 1e-4));
+                                wG += env * fade * 0.6;
+                            }
+                            float4 Hs = _SwimH[s], Fs = _SwimF[s];
+                            if (Hs.w > 0.002)
+                            {
+                                float3 D = P - Hs.xyz;
+                                D -= vWNorm * dot(D, vWNorm);
+                                float3 Fp = Fs.xyz - vWNorm * dot(Fs.xyz, vWNorm);
+                                float fl = length(Fp);
+                                Fp = fl > 1e-3 ? Fp / fl : T;
+                                float al = dot(D, Fp);
+                                float3 Cv = D - Fp * al;
+                                float ac = length(Cv);
+                                float3 Cn = Cv / max(ac, 1e-4);
+                                // mound over the body (sits a touch behind the head, stretches with speed)
+                                float am = al + 0.1, La = 0.3 + 0.2 * Fs.w, Lc = 0.19;
+                                float hm = 0.05 * Hs.w * exp(-(am * am) / (La * La) - (ac * ac) / (Lc * Lc));
+                                // bow ridge pushed ahead of the head
+                                float ab2 = al - 0.3, hb = 0.022 * Hs.w * Fs.w * exp(-(ab2 * ab2) / 0.012 - (ac * ac) / 0.07);
+                                wS += Fp * (-2.0 * am / (La * La) * hm - 2.0 * ab2 / 0.012 * hb) + Cn * (-2.0 * ac / (Lc * Lc) * hm - 2.0 * ac / 0.07 * hb);
+                                wG += hm * 16.0 + hb * 20.0;
+                            }
+                        }
+                        // clamp the slope so crests never flip the normal; fade with distance like the gel (no shimmer on far floors)
+                        float wl = length(wS);
+                        if (wl > 0.9) wS *= 0.9 / wl;
+                        float wFar = 1.0 - smoothstep(0.05, 0.16, length(fwidth(P)));
+                        slope += float2(dot(wS, T), dot(wS, Bt)) * gInk * wFar;
+                        gWake = max(gWake, saturate(wG) * gInk * wFar);
                     }
                 #endif
                 }

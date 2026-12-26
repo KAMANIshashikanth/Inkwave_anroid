@@ -59,7 +59,7 @@ it must not be committed.
 | M2 | Procedural squidkid (baked meshes, full character.js animation) | **done**; phone passed ("too good"). Material polish deferred → Task 18 |
 | M3 | All 12 mains, 15 subs, 19 specials | **done**; phone gate 19/19 specials PASS |
 | M4 | All 7 stages, props, environment, textures | **in progress**: all 7 stages dressed day + dusk (Task 8 done), stages rotate between matches; left: Task 9 size budget + the phone gate (§5) |
-| M5 | FX + procedural audio | **in progress**: audio done (Task 11); FX part 1 done (Task 10.1: fx.js + fxHooks.js); screenfx + swim wakes (10.2) and the phone listen left |
+| M5 | FX + procedural audio | **done except the phone checks**: audio (Task 11), FX (Task 10: fx.js, fxHooks.js, screenfx.js, swimWake.js); the phone listen / look left |
 | M6 | UI: fonts/icons, full HUD, minimap, menus, showcase | **in progress**: UI foundation (Task 12) + menus and flow (Task 14) done; full HUD (13), showcase (15), locker and the phone touch check left |
 | M7 | Zone Control (+ optional Boss) | not started (Tasks 16–17) |
 | M8 | Mobile polish, release | not started (Task 19) + the optimisation pass (§7) |
@@ -91,6 +91,7 @@ Each one is verified: compile check, build, smoke PASS, a log record and a commi
 | 8.h | halyard, dusk lamp pools (`Level.shader` LAMP_LIGHTS), palm sway (`PROP_SWAY`), planar reflection (`MarinaReflection`, medium+) | 24d5fbe | smoke 52.0 / 52.6; lockgate with reflection 44.9 |
 | 9.1 | stage × time rotation between matches (temporary), teardown; GPU leak fix (stage meshes, level mesh, AO) | 612dbf3 | `t9-rotate` 14 switches, graphics memory flat ~335 MB |
 | 10.1 | FX part 1: `Fx/FxSystem.cs` = fx.js (pools: droplets, puffs, glows, rings + immediate marks, shells, beams + pillars, GPU motes; scheduler; every recipe) drawn as one dynamic quad mesh per pool (no SSBOs) + instanced shells / beams, `Shaders/Fx/Fx*.shader` (GLSL ported, three-space math); `Fx/FxHooks.cs` = fxHooks.js (event bus + polling: shot trails, muzzle extras, hit splashes, special-ready sparkles + ring, charger glow / laser dot / beam trail, roller spray, bomb danger rings + beeps, slam / storm / super-jump layers, footsteps, dives, sea spray, feathers); droplets paint / speck / ripple the ink; `-smoketest-fx off` A/B switch | b282f9f | smoke t10 / roller / charger / booyah PASS, 0 errors; A/B 57.5 → 55.9 fps (−2.8 %); phone 39.6 → 39.8 fps, frames > 50 ms 25 → 20 |
+| 10.2 | FX part 2: `Fx/ScreenFx.cs` + `Shaders/Post/ScreenFx.shader` = screenfx.js (full-screen composite after the grade + lens-ink metaballs; tone mapping moves after it while active), `Fx/SwimWake.cs` + the wake block in `Level.shader` = swimWake.js | (next commit) | smoke t10-screen / t10c PASS, 0 errors; A/B 53.1 → 54.3 fps; **phone regression open**: 39.8 → 35.1 fps (PORT_LOG) |
 | 11 | Audio: `Tools/bake/pages/audio.*` bakes audio.js / music.js (201 SFX incl. kit sounds, 6 songs as intro + seamless loop) → `Resources/Audio`; `AudioSystem` (voice caps, merge window, 3D rolloff, taper), `MusicPlayer` (scheduled loops, beat-matched changes, duck), main.js event → sound wiring + ambience | da64c86, eb63984 | smoke t11 PASS, 0 missing clips |
 | 12 | UI foundation: `Tools/bake/woff2.mjs` (WOFF2 → TTF, no user files needed), `Tools/bake/pages/ui-art.*` (two-tone icons, glyphs, logo splats, stage art), `UiTheme`, `UiKit`, `UiIcons` | f290f70 | Chrome TTF = WOFF2 render; icon contact sheet |
 | 14 | Menus + flow: title over an attract match, main, mode, stage select, loadout, settings (touch + camera tab, button size / opacity / left-handed), how-to, credits (MIT), pause, results + XP; `Settings` → `colorsplash.settings`, `Profile`; Android back; pause on backgrounding; `Dev/MenuWalk.cs` | eb63984, e843caf | menu walk 16:9 + 20:9 PASS (17 screens, 0 errors); persistence relaunch ok |
@@ -118,7 +119,7 @@ The full instructions are in the plan; this is the condensed to-do list.
 
 - **Task 9 — M4 close:** rotation done (§4 9.1); APK size and texture memory budget (APK under 150 MB), phone gate with
   at least 3 stages played by the user (§5).
-- **Task 10 — FX (M5):** part 1 DONE (§4 10.1: fx.js + fxHooks.js). Left (part 2): screenfx and swimWake.
+- **Task 10 — FX (M5):** DONE (§4 10.1 + 10.2).
   - port fx.js (pooled particles via instanced draws, not ParticleSystem), fxHooks, screenfx (uGUI overlay) and
     swimWake (the ink wake in `Level.shader`: `uWake*` / `uSwimH/F`);
   - `FxStubs.cs` is the contract;
