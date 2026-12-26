@@ -19,7 +19,9 @@ namespace Inkwave
             ID_Lid = Shader.PropertyToID("_Lid"), ID_Pupil = Shader.PropertyToID("_Pupil"), ID_Mouth = Shader.PropertyToID("_Mouth"), ID_Mouth2 = Shader.PropertyToID("_Mouth2"),
             ID_Wig = Shader.PropertyToID("_Wig"), ID_Clock = Shader.PropertyToID("_Clock"), ID_Rim = Shader.PropertyToID("_Rim"), ID_RimL = Shader.PropertyToID("_RimL"),
             ID_Fill = Shader.PropertyToID("_Fill"), ID_RimK = Shader.PropertyToID("_RimK"), ID_LodFade = Shader.PropertyToID("_LodFade"), ID_EmissiveI = Shader.PropertyToID("_EmissiveI"),
-            ID_Rough = Shader.PropertyToID("_Rough"), ID_Metal = Shader.PropertyToID("_Metal"), ID_Coil = Shader.PropertyToID("_Coil"), ID_Ghost = Shader.PropertyToID("_Ghost");
+            ID_Rough = Shader.PropertyToID("_Rough"), ID_Metal = Shader.PropertyToID("_Metal"), ID_Coil = Shader.PropertyToID("_Coil"), ID_Ghost = Shader.PropertyToID("_Ghost"),
+            ID_Freckle = Shader.PropertyToID("_Freckle"), ID_SkinLum = Shader.PropertyToID("_SkinLum"), ID_SSSW = Shader.PropertyToID("_SSSW"), ID_SSSTint = Shader.PropertyToID("_SSSTint"),
+            ID_HeadW2L = Shader.PropertyToID("_HeadW2L");
 
         // _Kind values (Kid.shader)
         const int K_SKIN = 0, K_CLOTH = 1, K_HAIR = 2, K_EYE = 3, K_SQUID = 4, K_DARK = 5, K_PLASTIC = 6, K_INK = 7, K_LAMP = 8, K_COIL = 9, K_FILL = 10, K_GLOW = 11, K_MATTE = 12;
@@ -126,6 +128,8 @@ namespace Inkwave
         readonly Dictionary<string, Material>[] dith = { new Dictionary<string, Material>(), new Dictionary<string, Material>() };
         Color team = new Color(1, 0.54f, 0.08f);
 
+        public static bool detail = true;   // false: the first-pass body materials (Dev/SmokeTest -smoketest-kiddetail off)
+
         public CharacterMats(CharacterStyle.Style st, float hurtSeed)
         {
             skin = make(K_SKIN, "skin"); cloth = make(K_CLOTH, "cloth"); hair = make(K_HAIR, "hair"); eye = make(K_EYE, "eye");
@@ -133,10 +137,13 @@ namespace Inkwave
             squidGhost = new Material(glassShader) { name = "iw-squidGhost", renderQueue = 3003 }; squidGhost.SetFloat(ID_Ghost, 1);
             own.AddRange(new[] { skin, cloth, hair, eye, squid, fill, glow, squidGhost });
             body4 = new[] { skin, cloth, hair, eye };
+            // the full surface detail lives in per-kind shader variants (Kid.shader KID_*): the body parts only
+            if (detail) { skin.EnableKeyword("KID_SKIN"); cloth.EnableKeyword("KID_CLOTH"); hair.EnableKeyword("KID_HAIR"); eye.EnableKeyword("KID_EYE"); squid.EnableKeyword("KID_SQUID"); }
             // rim strength per material (hair > skin > cloth)
             skin.SetFloat(ID_RimK, 1.0f); cloth.SetFloat(ID_RimK, 0.7f); hair.SetFloat(ID_RimK, 1.2f); squid.SetFloat(ID_RimK, 1.0f);
             // style: skin tone, outfit colourway + pattern, iris gradient (character-style.js applyStyleUniforms)
             skin.SetColor(ID_Skin, hex(CharacterStyle.SKIN_TONES[st.skin]));
+            skinTone(hex(CharacterStyle.SKIN_TONES[st.skin]).linear);
             eye.SetColor(ID_Skin, hex(CharacterStyle.SKIN_TONES[st.skin]));
             var o = CharacterStyle.OUTFITS[st.outfit];
             foreach (var m in new[] { cloth, hair })
@@ -180,10 +187,26 @@ namespace Inkwave
                 }
         }
 
+        // makeSkinMaterial: freckles on the second-lightest tone only; the scatter (how far each channel wraps past the terminator,
+        // and the colour light picks up inside the skin) eases with the tone
+        void skinTone(Color tone)
+        {
+            float lum = tone.r * 0.3f + tone.g * 0.59f + tone.b * 0.11f;
+            skin.SetFloat(ID_Freckle, Mathf.Abs(lum - 0.5f) < 0.2f && tone.r > 0.8f ? 1 : 0);
+            skin.SetFloat(ID_SkinLum, lum);
+            var w = new Vector3(0.46f, 0.22f, 0.15f) * Mathf.Lerp(1.0f, 0.75f, Mathf.Clamp01((0.62f - lum) / 0.45f));
+            skin.SetVector(ID_SSSW, w);
+            var t = Color.Lerp(new Color(1.0f, 0.38f, 0.26f), new Color(0.75f, 0.3f, 0.2f), Mathf.Clamp01((0.6f - lum) / 0.4f));
+            skin.SetVector(ID_SSSTint, new Vector4(t.r, t.g, t.b, 1));
+        }
+
+        /** eyes: world → the head bone's rest frame, for the parallax iris (per frame while the face shows) */
+        public void setHead(Matrix4x4 w2l) => eye.SetMatrix(ID_HeadW2L, w2l);
+
         public void setTeam(Color c)
         {
             team = c;
-            foreach (var m in new[] { cloth, hair, squid, fill, squidGhost }) m.SetColor(ID_Team, c);
+            foreach (var m in new[] { skin, cloth, hair, squid, fill, squidGhost }) m.SetColor(ID_Team, c);
             glow.SetColor(ID_Base, c * 0.3f);
         }
 

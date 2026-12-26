@@ -251,7 +251,7 @@ namespace Inkwave
 
         // LOD
         class TierPart { public string key, mat; public Mesh geo; public bool shadow; public int order; }
-        class TierSet { public int t; public Dictionary<string, SkinnedMeshRenderer> meshes = new Dictionary<string, SkinnedMeshRenderer>(); public List<SkinnedMeshRenderer> list = new List<SkinnedMeshRenderer>(); public List<string> matKeys = new List<string>(); public List<bool> shadows = new List<bool>(); }
+        class TierSet { public int t; public Dictionary<string, SkinnedMeshRenderer> meshes = new Dictionary<string, SkinnedMeshRenderer>(); public List<SkinnedMeshRenderer> list = new List<SkinnedMeshRenderer>(); public List<string> matKeys = new List<string>(); public List<bool> shadows = new List<bool>(); public int[] faceIds; }
         class Lod { public int tier = -1, to = -1, force = -1; public float f, px; public bool props; public string q; }
         readonly Lod lod = new Lod();
         readonly TierSet[] lodSets = new TierSet[3];
@@ -606,6 +606,7 @@ namespace Inkwave
                 m.sortingOrder = p.order;
                 m.enabled = false;
                 S.meshes[p.key] = m; S.list.Add(m); S.matKeys.Add(p.mat); S.shadows.Add(p.shadow);
+                if (p.key == "skin") S.faceIds = CharacterGeo.faceShapeIds(p.geo);   // the lid / mouth blend shapes (CharacterGeo face rig)
             }
             lodSets[t] = S;
             return S;

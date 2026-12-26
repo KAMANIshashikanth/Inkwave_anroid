@@ -7,6 +7,7 @@
 //   -smoketest-map ID      the stage (default tidewater; any baked layout: Resources/Stages/<id>/layout.json)
 //   -smoketest-bloom off   skip the bloom pass on a tier that has it (A/B frame-rate runs)
 //   -smoketest-fx off      the stub Fx: no particles / FX hooks (A/B frame-rate runs)
+//   -smoketest-kiddetail off  the squidkids' first-pass materials (no KID_* detail variants: A/B frame-rate runs)
 //   -smoketest-touch on    the touch controls + the touch HUD layout on a desktop (Task 13: nothing overlaps the buttons)
 //   -smoketest-lefthanded  with touch: the mirrored cluster (the minimap moves right)
 //   -smoketest-maphold     hold the map open twice (alive ~20 s in, then while splatted): map_hold / map_splatted shots
@@ -60,6 +61,7 @@ namespace Inkwave.Dev
             if (Arg("-smoketest-fx") == "off") GameMain.noFx = true;
             if (Arg("-smoketest-screenfx") == "off") GameMain.noScreenFx = true;
             if (Arg("-smoketest-wake") == "off") GameMain.noWake = true;
+            if (Arg("-smoketest-kiddetail") == "off") CharacterMats.detail = false;
             if (Arg("-smoketest-fps") is string fa) GameMain.forceFps = fa == "auto" ? -1 : int.TryParse(fa, out var fv) ? fv : 0;
             if (Arg("-smoketest-roster") == "random")
             {
