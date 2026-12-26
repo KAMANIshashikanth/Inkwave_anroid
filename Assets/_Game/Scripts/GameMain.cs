@@ -16,6 +16,7 @@ namespace Inkwave
     {
         public static GameMain instance;
         public Camera cam;
+        FxHooks fxHooks;
         public Light sun;
         public TouchControls touch;
         public HudLite hud;
@@ -32,6 +33,7 @@ namespace Inkwave
         public static string startWeapon;   // the local player's main weapon (smoke tests: -smoketest-weapon)
         public static string startSub;      // … and sub (-smoketest-sub; default: the weapon's own)
         public static bool rotateInAutopilot;   // -smoketest-rotate: smoke runs exercise the stage rotation (teardown + rebuild)
+        public static bool noFx;            // -smoketest-fx off: the stub Fx (no particles, no hooks) for A/B frame-rate runs
         public static bool noBloom;         // -smoketest-bloom off: the tier keeps its bloom setting but the pass is skipped (A/B frame-rate runs)
         public static bool randomRoster;    // -smoketest-roster random: every bot gets a random weapon / sub / special
         public static int rosterSeed;       // the roster's RNG seed (logged in summary.txt so a run can be replayed)
@@ -64,11 +66,13 @@ namespace Inkwave
             touch = new TouchControls(G.input);
             touch.mount();
             G.input.onPause = () => pauseMatch();
-            G.fx = new Fx();
+            var fxs = noFx ? null : new FxSystem(G.quality);   // fx.js (+ fxHooks.js below, once the camera is known)
+            G.fx = fxs ?? new Fx();
             G.audio = new AudioSystem();
             Kits.init();   // kits/index.js: the kit weapons register themselves
             SpecialSystem.init();
             if (cam == null) cam = Camera.main;
+            if (fxs != null) { fxs.cam = cam; fxHooks = new FxHooks(fxs); }
             if (cam != null && cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
             applyRenderQuality(touchMode);
             applyFrameCap();
@@ -287,6 +291,7 @@ namespace Inkwave
                 StageEnvironment.apply(sj, sun, cam, G.settings.shadows, G.quality.bloom && G.settings.bloom && !noBloom);
                 var owner = stageDressing.GetComponent<StageOwner>();
                 StageEnvironment.envGlobals(sj, owner.materials);
+                (G.fx as FxSystem)?.setLighting(StageEnvironment.fxSunDir, StageEnvironment.fxSunCol, StageEnvironment.fxSunIntensity, StageEnvironment.fxSky, StageEnvironment.fxHorizon, StageEnvironment.fxGround);
                 StageDecor.instance?.setTeamColors(G.teamColors);
                 LevelView.setMurals(owner.materials.muralTexture(), sj.murals?.table);
                 LevelView.setLamps(G.level, sj.night);   // main.js _applyNight → setLevelLamps (dusk lamp pools)
@@ -333,6 +338,7 @@ namespace Inkwave
         {
             G.match?.dispose(); G.match = null;
             G.projectiles?.clear(); G.subs?.dispose(); G.specials?.clear();
+            G.fx?.clear(); fxHooks?.reset();
             levelView?.dispose(); levelView = null;
             G.paint?.dispose(); G.paint = null;
             if (stageDressing != null) Destroy(stageDressing);
@@ -356,6 +362,7 @@ namespace Inkwave
             G.match?.dispose(); G.match = null;
             G.paint.clear();
             G.projectiles.clear();
+            G.fx?.clear(); fxHooks?.reset();
             G.subs.clear();
             G.specials.clear();
         }
@@ -768,7 +775,11 @@ namespace Inkwave
             }
             // between a teardown and the next build (stage change from the stage select) there is no world to draw
             if (G.level == null || G.paint == null || levelView == null) { inp.endFrame(); return; }
-            using (Perf.Fx.Auto()) G.fx.update(dt);
+            using (Perf.Fx.Auto())
+            {
+                G.fx.update(dt);
+                fxHooks?.update(dt);   // main.js: fx.update, then fxHooks.update (both skip a paused match)
+            }
             // map diorama: held map key during live play (or while waiting to respawn) swoops the view overhead
             G.rig.setMap(m != null && !m.attract && !m.paused && m.state == "playing" && (m.controller?.mapHeld ?? false));
             using (Perf.Rig.Auto())

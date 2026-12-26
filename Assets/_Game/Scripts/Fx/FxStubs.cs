@@ -11,7 +11,8 @@ namespace Inkwave
         public static AudioSys audio;
     }
 
-    public class FxOpts { public int count = 8; public float speed = 3, size = 0.08f, radius = 1, life = 0.5f, spread = 1; public float gravity = -1; public bool paint = true, sheet = true, snap = true, mist, quiet, ring; }
+    // fx.js opts objects: a field left null = the JS default (`opts.x ?? default`); ring = burst ring decal / drop ripple ring
+    public class FxOpts { public float? count, speed, size, radius, life, spread, gravity, alpha, thickness, stretch; public int? style; public bool? paint, sheet, snap; public bool mist, quiet, ring, noCollide; }
 
     public class Fx
     {
@@ -46,6 +47,7 @@ namespace Inkwave
         public virtual void superJumpTrail(Vector3 pos, Vector3 vel, Color color) { }
         public virtual void climbDrip(Vector3 pos, Vector3 normal, Color color) { }
         public virtual void update(float dt) { }
+        public virtual void clear() { }
     }
 
     public class AudioOpts { public Vector3? pos; public float volume = 1, pitch = 1, delay; }

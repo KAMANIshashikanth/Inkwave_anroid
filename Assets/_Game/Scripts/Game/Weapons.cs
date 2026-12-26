@@ -546,6 +546,7 @@ namespace Inkwave
         public float vis, tail0, tailK, wob, wobF, nose;
         public int sats;
         public int _bid;   // kit-scored shots (Canopy Brolly pellets): the kit's id; negated once scored / blocked
+        public float _fxAge = -1, _fxD, _fxY;   // FxHooks: shot-trail spacing, recycle detection, sea plops
     }
 
     /** a blast's mid-air burst (specials' guns; the Popper Blaster's numbers otherwise). paint < 0 = radius × 0.6 */
@@ -617,13 +618,18 @@ namespace Inkwave
         const int ARC_N = 64;
         readonly Vector3[] arcPts = new Vector3[ARC_N];
 
-        class Cloud
+        public class Cloud
         {
             public Actor owner; public int team; public Transform group; public Transform[] puffs; public float[] bob;
             public float t, dur, rainT, groundY; public Vector3 dir; public AudioLoop loop; public Material baseM, topM;
         }
         // charger beam: tracer front races out, white-hot core snaps off, the ink sheath thins and breaks into dashes
-        class Beam { public Vector3 m, dir; public float t, life, th, len, charge, seed; public Color col; public readonly MaterialPropertyBlock mpb = new MaterialPropertyBlock(); }
+        public class Beam { public Vector3 m, dir; public float t, life, th, len, charge, seed; public Color col; public bool fxSeen; public readonly MaterialPropertyBlock mpb = new MaterialPropertyBlock(); }
+        // read by FxHooks (fxHooks.js polls P.clouds / P.beams / P.sights the same way)
+        public List<Cloud> cloudList => clouds;
+        public List<Beam> beamList => beams;
+        public struct SightRay { public Vector3 m, dir; public float len, charge; public int frame; }
+        public readonly Dictionary<Actor, SightRay> sightRays = new Dictionary<Actor, SightRay>();
 
         public Projectiles()
         {
@@ -709,6 +715,7 @@ namespace Inkwave
             foreach (var b in beams) beamPool.Push(b);
             beams.Clear();
             sights.Clear();
+            sightRays.Clear();
             foreach (var k in Kits.MAIN.Values) k.clear();
         }
 
@@ -1017,7 +1024,7 @@ namespace Inkwave
             var b = beamPool.Count > 0 ? beamPool.Pop() : new Beam();
             b.m = m; b.dir = dir; b.len = len; b.charge = charge; b.col = col;
             b.th = 0.035f + charge * 0.05f;
-            b.t = 0; b.life = 0.3f + 0.1f * charge; b.seed = random() * 100;
+            b.t = 0; b.life = 0.3f + 0.1f * charge; b.seed = random() * 100; b.fxSeen = false;
             beams.Add(b);
         }
 
@@ -1563,6 +1570,7 @@ namespace Inkwave
                 float range = lerp(w.rangeMin, w.rangeMax, ch);
                 var hit = G.physics.raycast(m, dir, range, _hit);
                 float len = hit.hit ? hit.dist : range;
+                sightRays[a] = new SightRay { m = m, dir = dir, len = len, charge = ch, frame = Time.frameCount };
                 float th = 0.012f + ch * 0.012f;
                 var cl = a.color.linear;
                 mp.SetVector(ID_Color, new Vector4(cl.r, cl.g, cl.b, 1));

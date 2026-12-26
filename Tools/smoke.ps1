@@ -1,6 +1,6 @@
 # Smoke runner: one Windows player run per sub; the verdict is the last PASS/FAIL line of summary.txt.
 param([string]$Weapon = 'shooter', [string[]]$Subs = @(''), [string]$Special = '', [string]$Map = '', [string]$Mode = '',
-      [string]$Roster = '', [string]$Time = '', [string]$Tag = 'run', [int]$Seconds = 90, [string]$Bloom = '', [int]$Rotate = 0)
+      [string]$Roster = '', [string]$Time = '', [string]$Tag = 'run', [int]$Seconds = 90, [string]$Bloom = '', [string]$Fx = '', [int]$Rotate = 0)
 $proj = 'D:\color_splash\Inkwave_anroid'
 $exe = "$proj\Builds\Windows\ColorSplash.exe"
 foreach ($s in $Subs) {
@@ -17,6 +17,7 @@ foreach ($s in $Subs) {
   if ($Roster) { $a += @('-smoketest-roster', $Roster) }
   if ($Time) { $a += @('-smoketest-time', $Time) }
   if ($Bloom) { $a += @('-smoketest-bloom', $Bloom) }
+  if ($Fx) { $a += @('-smoketest-fx', $Fx) }
   if ($Rotate) { $a += @('-smoketest-rotate', "$Rotate") }
   $p = Start-Process -FilePath $exe -ArgumentList $a -PassThru
   if (-not $p.WaitForExit(480000)) { $p.Kill(); "$name TIMEOUT"; continue }

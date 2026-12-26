@@ -6,6 +6,8 @@
 //   -smoketest-sub ID      the local player's sub (default: the weapon's own)
 //   -smoketest-map ID      the stage (default tidewater; any baked layout: Resources/Stages/<id>/layout.json)
 //   -smoketest-bloom off   skip the bloom pass on a tier that has it (A/B frame-rate runs)
+//   -smoketest-fx off      the stub Fx: no particles / FX hooks (A/B frame-rate runs)
+//   -smoketest-ready-hold  the autopilot waits 1.5 s on a full special gauge (ready_* shots of the special-ready FX)
 //   -smoketest-rotate N    N stage switches (teardown + rebuild, Config.MAPS order, day / dusk flipping) before the match
 //   -smoketest-keep-settings  use the device's saved settings (default: the game's defaults, so runs compare)
 //   -smoketest-fps X       auto | 30 | 60: the frame-rate cap (default 60; auto = Core/FramePacer)
@@ -49,6 +51,7 @@ namespace Inkwave.Dev
             if (Arg("-smoketest-time") == "dusk") GameMain.stageTime = "dusk";
             if (Arg("-smoketest-map") is string map) GameMain.startMap = map;
             if (Arg("-smoketest-bloom") == "off") GameMain.noBloom = true;
+            if (Arg("-smoketest-fx") == "off") GameMain.noFx = true;
             if (Arg("-smoketest-fps") is string fa) GameMain.forceFps = fa == "auto" ? -1 : int.TryParse(fa, out var fv) ? fv : 0;
             if (Arg("-smoketest-roster") == "random")
             {
@@ -124,6 +127,10 @@ namespace Inkwave.Dev
             int tn = 0;   // your Vortex Strike's vortex, 1 s after it lands
             Inkwave.Ctx.on("special:strike", e => { if (e.actor == (object)G.local && tn < 2) { tn++; addShot(Time.unscaledTime + 1.0f / Time.timeScale, $"special_{tn}c_strike_vortex"); } });
             Inkwave.Ctx.on("special:use", e => { if (e.actor == (object)G.local && sp < 2) { sp++; addShot(Time.unscaledTime + 0.3f / Time.timeScale, $"special_{sp}a_{e.id}"); addShot(Time.unscaledTime + 1.5f / Time.timeScale, $"special_{sp}b_{e.id}"); } });
+            // your special gauge filling: the FX burst (sparkles + the thin ring at your feet), 0.12 s and 0.3 s after, the first two
+            int rd = 0;
+            bool holdReady = HasArg("-smoketest-ready-hold");
+            Inkwave.Ctx.on("special:ready", e => { if (e.actor == (object)G.local && holdReady) BotBrain.holdLocalSpecialUntil = G.time + 1.5f; if (e.actor == (object)G.local && rd < 2) { rd++; addShot(Time.unscaledTime + 0.12f / Time.timeScale, $"ready_{rd}a"); addShot(Time.unscaledTime + 0.3f / Time.timeScale, $"ready_{rd}b"); } });
             int f = 1;
             while (m.state != "playing") yield return null;
             yield return new WaitForSecondsRealtime(2.5f / ts);
@@ -153,6 +160,8 @@ namespace Inkwave.Dev
             foreach (var kv in subN) Log($"{(kv.Key.StartsWith("special") || kv.Key.StartsWith("local special") ? "specials" : "subs")}: {kv.Key} x{kv.Value}");
             { if (BotBrain.THREAT_STATS.noticed > 0) Log($"threats: noticed {BotBrain.THREAT_STATS.noticed} shoot {BotBrain.THREAT_STATS.shoot} evade {BotBrain.THREAT_STATS.evade} swim {BotBrain.THREAT_STATS.swim} sidestep {BotBrain.THREAT_STATS.sidestep} gone {BotBrain.THREAT_STATS.gone}"); }
             if (SubSystem.beaconLandings > 0) Log($"subs: beacon landings x{SubSystem.beaconLandings}");
+            if (G.fx is FxSystem fxs) Log("fx: " + fxs.stats());
+            if (FxHooks.instance != null) Log("fx hooks: " + FxHooks.instance.stats());
             Log($"fps: avg {fpsSum / Mathf.Max(1, fpsN):0.0} min {fpsMin:0.0}  errors {errors}");
             if (perfRec != null) { var rep = perfRec.Report(); Log(rep); File.WriteAllText(Path.Combine(outDir, "perf.txt"), rep); perfRec.Dispose(); }
             bool ok = errors == 0 && cov.x > 0 && cov.y > 0;

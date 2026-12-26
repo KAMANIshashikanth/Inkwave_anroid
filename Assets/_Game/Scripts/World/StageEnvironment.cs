@@ -23,6 +23,12 @@ namespace Inkwave.World
     public static class StageEnvironment
     {
         public static Cubemap sky, env;
+        // for the FX (FxSystem.setLighting = fx.setLighting(env.getSkyColors())) and FxHooks (env.seaState): three-space sun
+        // direction, linear colours; marina = a sheltered basin stage (lockgate, halyard)
+        public static Vector3 fxSunDir = new Vector3(-0.41f, 0.83f, -0.38f);
+        public static Color fxSunCol = new Color(1, 0.93f, 0.84f), fxSky = new Color(0.42f, 0.62f, 0.95f), fxHorizon = new Color(0.42f, 0.62f, 0.95f), fxGround = new Color(0.5f, 0.46f, 0.42f);
+        public static float fxSunIntensity = 3;
+        public static bool marina;
         static Material skyMat;
         static GameObject volumeGo;
         static VolumeProfile profile;
@@ -43,6 +49,16 @@ namespace Inkwave.World
                 sun.transform.rotation = Quaternion.LookRotation(dir.normalized);
             }
             sun.shadows = shadows ? LightShadows.Soft : LightShadows.None;
+            if (dl != null) { fxSunCol = lin(dl.color); fxSunIntensity = dl.intensity; }
+            if (hl != null && hl.groundColor != null && hl.groundColor.Length >= 3) fxGround = lin(hl.groundColor);
+            var eu = s.envUniforms;
+            if (eu != null)
+            {
+                if (eu.uSunDir != null && eu.uSunDir.Length >= 3) fxSunDir = new Vector3(eu.uSunDir[0], eu.uSunDir[1], eu.uSunDir[2]);
+                if (eu.uSkyMid != null && eu.uSkyMid.Length >= 3) fxSky = lin(eu.uSkyMid);
+                if (eu.uHorizon != null && eu.uHorizon.Length >= 3) fxHorizon = lin(eu.uHorizon);
+            }
+            marina = s.clouds != null && s.clouds.w > 0;
             // ambient + reflections
             float envK = s.environmentIntensity;
             RenderSettings.ambientMode = AmbientMode.Custom;

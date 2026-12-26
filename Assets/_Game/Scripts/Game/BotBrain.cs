@@ -619,8 +619,13 @@ namespace Inkwave
         // when to fire off the special (fight: distance to the target; paint: only the turf-claiming ones). A special not
         // ported yet plays as Tidal Slam, so it is used like one.
         static readonly HashSet<string> TURF_SPECIALS = new HashSet<string> { "storm", "strike", "booyah", "barrage", "sonar", "kraken", "crab", "zooka", "blower", "stamp" };
+        // smoke runs only (-smoketest-ready-hold): the autopilot sits on a full gauge until G.time passes this, so the
+        // special-ready FX can be captured
+        public static float holdLocalSpecialUntil = -1;
+
         bool wantSpecial(string m, float dist, bool vis)
         {
+            if (a.isLocal && G.time < holdLocalSpecialUntil) return false;
             string id = SpecialSystem.kindOf(SpecialSystem.resolve(a.specialId));
             float r = random();
             if (m == "fight")
