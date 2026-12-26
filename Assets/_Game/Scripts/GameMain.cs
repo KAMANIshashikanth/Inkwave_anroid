@@ -785,7 +785,7 @@ namespace Inkwave
             if (resultsT > 0 && m != null && !m.attract && m.state == "judge")
             {
                 resultsT -= Time.unscaledDeltaTime;
-                if (resultsT <= 0 && menus != null) { G.mode = "menu"; hud?.setVisible(false); menus.show("results"); }
+                if (resultsT <= 0 && menus != null) { G.mode = "menu"; hud?.setVisible(false); hud?.clearOver(); menus.show("results"); }
             }
             // between a teardown and the next build (stage change from the stage select) there is no world to draw
             if (G.level == null || G.paint == null || levelView == null) { inp.endFrame(); return; }

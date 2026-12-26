@@ -1,7 +1,9 @@
 // menus.js _scr_pause and _scr_results (Task 14). Pause: RESUME / SETTINGS / HOW TO PLAY / QUIT MATCH (press twice)
 // beside the match card (mode, bots, stage, time left, your turf / splats / splatted / special, both squads).
-// Results: VICTORY / DEFEAT, the turf split, both squads' turf points and splats, the XP earned with the level bar,
+// Results: VICTORY / DEFEAT, the turf split (+ the PHOTO FINISH / LANDSLIDE tag), both squads' turf points and splats with
+// each player's award badges, YOUR MEDALS (menu-art.js computeAwards — stamped in one by one), the XP earned with the level bar,
 // then PLAY AGAIN (same stage and rules), CHANGE STAGE or MAIN MENU.
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -142,8 +144,10 @@ namespace Inkwave
         public override string parent => "main";
         Text banner, pctA, pctB, xpGain, lvl, lvlUp;
         Image barA, xpFill;
-        RectTransform squadA, squadB;
+        RectTransform squadA, squadB, medalsRt, tagRt;
         float t, xpFrom, xpTo; bool levelled;
+        List<Awards.Award>[] awards;
+        readonly List<(RectTransform rt, float at, bool done, bool mvp)> medalFx = new List<(RectTransform, float, bool, bool)>();
 
         public override void build()
         {
@@ -158,6 +162,8 @@ namespace Inkwave
             pctB = UiKit.title(bar.transform, "", 26, Color.white, TextAnchor.MiddleRight, 2); pctB.rectTransform.fill(0, 0, 16, 0);
             squadA = UiKit.node("A", root).place(0.5f, 1, 1, 1, new Vector2(-10, -212), new Vector2(400, 250));
             squadB = UiKit.node("B", root).place(0.5f, 1, 0, 1, new Vector2(10, -212), new Vector2(400, 250));
+            medalsRt = UiKit.node("medals", root).place(1, 1, 1, 1, new Vector2(-22, -196), new Vector2(240, 300));
+            tagRt = UiKit.node("tag", root).place(0.5f, 1, 0.5f, 0.5f, new Vector2(0, -182), new Vector2(260, 26));
             var xp = UiKit.panel(root, "xp", UiTheme.PANEL, 16);
             ((RectTransform)xp.transform.parent).place(0.5f, 0, 0.5f, 0, new Vector2(-230, 34), new Vector2(500, 96));
             var lp = UiKit.roundImage(xp.transform, "lvl", Color.white, 10);
@@ -195,16 +201,78 @@ namespace Inkwave
                 var ic = UiIcons.weapon(ih, p.weapon, col); ic.rt.fill();
                 var n = UiKit.text(row.transform, p.name + (p.local ? "  (YOU)" : ""), UiTheme.FS_M, Color.white, TextAnchor.MiddleLeft, null, FontStyle.Bold);
                 n.rectTransform.fill(52, 0, 150, 0);
+                // award badges (menu-art.js awardBadge): a metal disc with the award's icon, after the name
+                int pi = data.players.IndexOf(p);
+                if (awards != null && pi >= 0)
+                {
+                    float bx = 52 + Mathf.Min(n.preferredWidth, 190) + 8;
+                    foreach (var aw in awards[pi]) { badge(row.transform, aw, new Vector2(bx, 0), 24); bx += 26; }
+                }
                 var s = UiKit.text(row.transform, $"{p.turf:0}p   {p.splats} / {p.deaths}", UiTheme.FS_S, Color.white, TextAnchor.MiddleRight, UiTheme.display);
                 s.rectTransform.fill(0, 0, 12, 0);
                 i++;
             }
         }
 
+        static void badge(Transform host, Awards.Award aw, Vector2 pos, float size)
+        {
+            var d = UiKit.image(host, "aw:" + aw.def.id, Awards.metal(aw.def.metal, 1), UiSprites.disc);
+            d.rectTransform.place(0, 0.5f, 0, 0.5f, pos, new Vector2(size, size));
+            var e = UiKit.image(d.transform, "edge", UiTheme.K, UiSprites.ring); e.rectTransform.fill(-1, -1, -1, -1);
+            var ic = UiKit.node("i", d.transform); ic.anchorMin = new Vector2(0.16f, 0.16f); ic.anchorMax = new Vector2(0.84f, 0.84f); ic.offsetMin = ic.offsetMax = Vector2.zero;
+            UiIcons.twoTone(ic, "award", aw.def.icon, Awards.metal(aw.def.metal, 2)).rt.fill();
+        }
+        // menu-art.js medalMarkup: the big stamped medal (burst, ribbon, metal disc with the icon, label + value)
+        RectTransform medal(Transform host, Awards.Award aw, int i)
+        {
+            var rt = UiKit.node("medal:" + aw.def.id, host);
+            var burst = UiKit.image(rt, "burst", UiTheme.A, UiIcons.load("Icons/splat_kc" + (i % 4))); burst.preserveAspect = true; burst.rectTransform.place(0.5f, 1, 0.5f, 0.5f, new Vector2(0, -38), new Vector2(92, 92));
+            var rib = UiKit.image(rt, "ribbon", UiTheme.B); rib.rectTransform.place(0.5f, 1, 0.5f, 1, new Vector2(0, 0), new Vector2(26, 30));
+            var disc = UiKit.image(rt, "disc", Awards.metal(aw.def.metal, 1), UiSprites.disc); disc.rectTransform.place(0.5f, 1, 0.5f, 0.5f, new Vector2(0, -40), new Vector2(64, 64));
+            var rim = UiKit.image(disc.transform, "rim", Awards.metal(aw.def.metal, 0), UiSprites.ring); rim.rectTransform.fill(3, 3, 3, 3);
+            var edge = UiKit.image(disc.transform, "edge", UiTheme.K, UiSprites.ring); edge.rectTransform.fill(-2, -2, -2, -2);
+            var ic = UiKit.node("i", disc.transform); ic.anchorMin = new Vector2(0.2f, 0.2f); ic.anchorMax = new Vector2(0.8f, 0.8f); ic.offsetMin = ic.offsetMax = Vector2.zero;
+            UiIcons.twoTone(ic, "award", aw.def.icon, Awards.metal(aw.def.metal, 2)).rt.fill();
+            var lab = UiKit.title(rt, aw.def.label, 15, Color.white, TextAnchor.MiddleCenter, 2); lab.rectTransform.place(0.5f, 1, 0.5f, 1, new Vector2(0, -76), new Vector2(150, 20));
+            var val = UiKit.text(rt, aw.value ?? "", 11, UiTheme.MUTED, TextAnchor.MiddleCenter); val.rectTransform.place(0.5f, 1, 0.5f, 1, new Vector2(0, -96), new Vector2(150, 16));
+            return rt;
+        }
+
         public override void onShow()
         {
             if (data == null) return;
             t = 0;
+            // awards from the final stats (practice: none)
+            foreach (Transform c in medalsRt) Object.Destroy(c.gameObject);
+            foreach (Transform c in tagRt) Object.Destroy(c.gameObject);
+            medalFx.Clear();
+            awards = null;
+            if (!data.practice)
+            {
+                var res = Awards.compute(data.players, data.won, data.coverage);
+                awards = res.byPlayer;
+                int self = data.players.FindIndex(q => q.local);
+                if (self >= 0 && awards[self].Count > 0)
+                {
+                    var cap = UiKit.roundImage(medalsRt, "cap", new Color(14 / 255f, 11 / 255f, 22 / 255f, 0.82f), 12);
+                    cap.rectTransform.place(1, 1, 1, 1, Vector2.zero, new Vector2(130, 24));
+                    var ct = UiKit.text(cap.transform, "YOUR MEDALS", UiTheme.FS_XS, Color.white, TextAnchor.MiddleCenter, null, FontStyle.Bold); ct.rectTransform.fill();
+                    var list = awards[self];
+                    for (int i = 0; i < Mathf.Min(4, list.Count); i++)
+                    {
+                        var m = medal(medalsRt, list[i], i);
+                        int col = list.Count == 1 ? 1 : i % 2, rowN = i / 2;
+                        m.place(1, 1, 0.5f, 1, new Vector2(-60 - (1 - col) * 116, -34 - rowN * 120), new Vector2(110, 116));
+                        m.localScale = Vector3.zero;
+                        medalFx.Add((m, 1.0f + i * 0.5f, false, list[i].def.id == "mvp"));
+                    }
+                }
+                foreach (var tg in res.match)
+                {
+                    var pill = UiKit.roundImage(tagRt, "tag", UiTheme.HV, 12); pill.rectTransform.fill();
+                    var tt = UiKit.text(pill.transform, $"<b>{tg.label}</b>  {tg.value}", UiTheme.FS_S, UiTheme.K, TextAnchor.MiddleCenter); tt.rectTransform.fill();
+                }
+            }
             var A = G.teamColors[0];
             banner.text = data.practice ? "PRACTICE OVER" : data.won ? "VICTORY!" : "DEFEAT";
             banner.color = data.won ? Color.white : UiTheme.MUTED;
@@ -244,6 +312,17 @@ namespace Inkwave
             }
             else UiKit.setMeter(xpFill, Mathf.Lerp(xpFrom, xpTo, k));
             banner.rectTransform.localScale = Vector3.one * (1 + 0.25f * Mathf.Exp(-t * 6) * Mathf.Cos(t * 18));
+            // medals stamp in one by one (a squash pop + the sound; the MVP gets the fanfare sting)
+            for (int i = 0; i < medalFx.Count; i++)
+            {
+                var f = medalFx[i];
+                if (t < f.at) continue;
+                float mk = Mathf.Clamp01((t - f.at) / 0.45f);
+                float e = 1 + 2.70158f * Mathf.Pow(mk - 1, 3) + 1.70158f * Mathf.Pow(mk - 1, 2);
+                f.rt.localScale = Vector3.one * Mathf.LerpUnclamped(1.8f, 1, e) * Mathf.Min(1, mk * 4);
+                f.rt.localRotation = Quaternion.Euler(0, 0, (1 - e) * 14);
+                if (!f.done) { G.audio?.play(f.mvp ? "special_ready" : "ui_confirm", new AudioOpts { volume = 0.6f }); medalFx[i] = (f.rt, f.at, true, f.mvp); }
+            }
         }
         public override bool back() { GameMain.instance.toMenu("main"); return true; }
     }

@@ -318,3 +318,9 @@
 - New HUD art (`Tools/bake/pages/hud-art.*` → `Resources/UI/Icons`): kit weapon icons (brolly, bow, blade, mitts) and kit sub icons (shaker, waddle, torpedo, tracer, boomerang) — the Task 12 bake never loaded the kits — plus hud_* (death mark, spawn, drop, sj, sea, zone, squid badge, damage arc, home, arrow), the orb blob and 12 splat shapes.
 - Smokes, all PASS, errors 0: `t13` (charger, map hold), `t13p` (perf), `t13-touch209` (1600×720 touch), `t13-touch-lh` (left-handed), `t13-strike`, `t13-rand1`, `t13-rand2` (random rosters). Shots checked: top bar, orb + ready flare, reticles, tank, minimap ink, ally tags + arrows, lineup, diorama pins, strike map, splat card, judge.
 - Waiting on the user: the touch check on the phone (map tap → pins → Super Jump; planning while splatted).
+
+## Results medals (web-parity group B) – 2026-12-26 (Claude)
+- `UI/Awards.cs` = menu-art.js computeAwards / AWARDS / MATCH_TAGS: Turf King, Top Inker (per team, unless the team holds the crown), Top Splatter, Untouchable (≤ 3 never splatted) / Survivor (unique fewest), Pure Painter (top-3 turf, 0 splats), MVP (best normalised score on the winning team); PHOTO FINISH (< 3 % margin) / LANDSLIDE (≥ 20 %).
+- Results screen: award badges (metal disc + icon) after each name in the squad rows, YOUR MEDALS column (up to 4 stamped medals: splat burst, ribbon, metal disc, label + value; they stamp in one by one from 1.0 s with a sound, the MVP with the special-ready sting), the match tag pill under the turf bar. Award icons baked from menu-art.js AWARD_ICONS (`hud-art` page → `Icons/award_*`).
+- The HUD's judge overlay is cleared when the results open (it drew over the results panel).
+- Menu walk `t13-walk` PASS (the walk waits 3.4 s on the results now so the medals are in the shot).

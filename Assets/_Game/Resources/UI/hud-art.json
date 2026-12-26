@@ -37,5 +37,19 @@
   "kc1",
   "kc2",
   "kc3"
+ ],
+ "awards": [
+  "star",
+  "crown",
+  "roller",
+  "splat",
+  "shield",
+  "buoy",
+  "brush",
+  "stopwatch",
+  "wave",
+  "crit",
+  "pow",
+  "anchor"
  ]
 }

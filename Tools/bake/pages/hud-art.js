@@ -107,6 +107,10 @@ try {
     kc0: { seed: 30, r: 56, arms: 9, drops: 4 }, kc1: { seed: 41, r: 56, arms: 9, drops: 4 }, kc2: { seed: 52, r: 56, arms: 9, drops: 4 }, kc3: { seed: 63, r: 56, arms: 9, drops: 4 },
   };
   for (const [name, o] of Object.entries(SPL)) { await white(`splat_${name}`, U.splatSVG({ ...o, fill: '#fff' }), 256); out.splats.push(name); }
+  // award icons (menu-art.js AWARD_ICONS: the results medals and the per-player award badges), currentColor = the metal
+  const MA = await import('/reference/inkwave/src/ui/menu-art.js');
+  out.awards = [];
+  for (const [name, svg] of Object.entries(MA.AWARD_ICONS)) { if (typeof svg !== 'string') continue; await twoTone(`award_${name}`, svg); out.awards.push(name); }
   await save('Assets/_Game/Resources/UI/hud-art.json', JSON.stringify(out, null, 1));
   console.log(`hud art: kit weapons [${out.kitWeapons}] kit subs [${out.kitSubs}], ${out.hud.length} hud icons, ${out.splats.length} splats`);
   done();

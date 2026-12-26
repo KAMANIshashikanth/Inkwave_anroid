@@ -120,7 +120,7 @@ namespace Inkwave.Dev
                 if (Time.realtimeSinceStartup - t0 > len + 40) { Log("FAIL: no results screen"); Finish(4); yield break; }
                 yield return null;
             }
-            yield return new WaitForSecondsRealtime(2.2f);
+            yield return new WaitForSecondsRealtime(3.4f);   // (the medals stamp in from 1.0 s, 0.5 s apart)
             yield return Shot("results");
             var r = ResultsScreen.data;
             if (r != null) Log($"result: {(r.won ? "win" : "loss")} {r.coverage.x * 100:0.0}% / {r.coverage.y * 100:0.0}%, xp +{r.xp?.gained ?? 0}, level {G.profile.level}");
