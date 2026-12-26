@@ -13,8 +13,9 @@ namespace Inkwave.World
 
         public readonly Texture2D lightmap;
 
-        /** texlib: the texture library is bound (Texlib.bind) — surface patterns on, else the procedural fallback */
-        public LevelView(Level level, PaintSystem paint, bool ripples = true, string layoutId = null, bool texlib = false)
+        /** texlib: the texture library is bound (Texlib.bind) — surface patterns on, else the procedural fallback.
+            lite: the low tier's cheaper surface (Level.shader LEVEL_LITE: one texlib tap, a 4-tap ink gradient) */
+        public LevelView(Level level, PaintSystem paint, bool ripples = true, string layoutId = null, bool texlib = false, bool lite = false)
         {
             // baked AO first: it lays out the faces' light rects that buildGeometry writes into the mesh
             lightmap = layoutId != null ? Lightmaps.load(layoutId, level) : null;
@@ -26,6 +27,7 @@ namespace Inkwave.World
             if (lightmap != null) { mat.SetTexture("_Light", lightmap); mat.SetFloat("_AO", 1); }
             if (ripples) mat.EnableKeyword("INK_RIPPLES");
             if (texlib) mat.EnableKeyword("USE_TEXLIB");
+            if (lite) mat.EnableKeyword("LEVEL_LITE");
             go = ThreeSpace.create("level");
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();

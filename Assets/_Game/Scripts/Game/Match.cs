@@ -162,6 +162,7 @@ namespace Inkwave
             }
             // actors (the local controller runs once per rendered frame via updateController)
             bool live = state == "playing";
+            using (Perf.Bots.Auto())
             foreach (var a in actors)
             {
                 if (a.bot != null)
@@ -170,7 +171,8 @@ namespace Inkwave
                     else { a.intent.move = Vector3.zero; a.intent.fire = a.intent.squid = a.intent.sub = a.intent.jump = a.intent.special = false; }
                 }
             }
-            foreach (var a in actors) a.update(dt);
+            using (Perf.Actors.Auto())
+                foreach (var a in actors) a.update(dt);
             // soft push between actors
             for (int i = 0; i < actors.Count; i++)
                 for (int j = i + 1; j < actors.Count; j++)

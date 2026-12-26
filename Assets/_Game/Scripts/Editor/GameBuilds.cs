@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -66,6 +67,36 @@ namespace Inkwave.EditorTools
             if (File.Exists("Builds/Android/ColorSplash.apk")) File.Delete("Builds/Android/ColorSplash.apk");
             try { Build(BuildTarget.Android, "Builds/Android/ColorSplash.apk", BuildOptions.Development); }   // (no Unity LZ4 / LZ4HC: the APK's own deflate packs the stage bytes far tighter — 180 vs 309 MB)
             finally { parkDesktopOnly(false); }
+        }
+
+        // The APK to play: no development player (no profiler hooks, no Dev/SmokeTest), IL2CPP Master with code generated
+        // for speed. Slower to build than the development APK; the debug keystore signs both, so either installs over the
+        // other. Builds/Android/ColorSplash-release.apk
+        [MenuItem("Inkwave/Build Android APK (release)")]
+        public static void BuildAndroidRelease()
+        {
+            BuildScene();
+            androidTextures();
+            parkDesktopOnly(true);
+            var nt = NamedBuildTarget.Android;
+            var cfg = PlayerSettings.GetIl2CppCompilerConfiguration(nt);
+            var gen = PlayerSettings.GetIl2CppCodeGeneration(nt);
+            const string gradleApk = "Library/Bee/Android/Prj/IL2CPP/Gradle/launcher/build/outputs/apk";
+            if (Directory.Exists(gradleApk)) Directory.Delete(gradleApk, true);
+            const string apk = "Builds/Android/ColorSplash-release.apk";
+            if (File.Exists(apk)) File.Delete(apk);
+            try
+            {
+                PlayerSettings.SetIl2CppCompilerConfiguration(nt, Il2CppCompilerConfiguration.Master);
+                PlayerSettings.SetIl2CppCodeGeneration(nt, Il2CppCodeGeneration.OptimizeSpeed);
+                Build(BuildTarget.Android, apk, BuildOptions.None);
+            }
+            finally
+            {
+                PlayerSettings.SetIl2CppCompilerConfiguration(nt, cfg);
+                PlayerSettings.SetIl2CppCodeGeneration(nt, gen);
+                parkDesktopOnly(false);
+            }
         }
 
         // Resources only the desktop reads: the 512 texture library (Texlib.bind picks 256 on touch and falls back to it)

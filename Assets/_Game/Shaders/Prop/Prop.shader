@@ -3,6 +3,8 @@
 // (PROP_UNLIT) through URP. Colours arrive linear. Transparent materials set the blend / zwrite properties.
 // PROP_GULL: environment.js HZ_VERT_BEGIN_GULL — wings flap / glide in object space (aPhase in TEXCOORD1.x, _StageTime).
 // PROP_SWAY: decor.js frondMaterial — palm fronds sway in the wind (the `sway` weight in TEXCOORD1.x, _StageTime).
+// PROP_CUTOUT: the alpha test (_Cutoff), set only on materials that have one — a shader that can discard loses early
+// depth testing / forward pixel kill on tile GPUs (Mali), so the opaque props must not carry the clip at all.
 Shader "Inkwave/Prop"
 {
     Properties
@@ -76,6 +78,7 @@ Shader "Inkwave/Prop"
             #pragma target 3.5
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_local_fragment _ PROP_CUTOUT
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
@@ -115,7 +118,9 @@ Shader "Inkwave/Prop"
             half4 frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 float4 alb = propAlbedo(i.color, i.uv);
-                if (_Cutoff > 0.0) clip(alb.a - _Cutoff);
+            #if PROP_CUTOUT
+                clip(alb.a - _Cutoff);
+            #endif
             #if PROP_UNLIT
                 float3 col = alb.rgb;
             #else
@@ -158,6 +163,7 @@ Shader "Inkwave/Prop"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_local_fragment _ PROP_CUTOUT
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
             float3 _LightDirection;
@@ -185,7 +191,9 @@ Shader "Inkwave/Prop"
             }
             half4 frag(V i) : SV_Target
             {
-                if (_Cutoff > 0.0) clip(propAlbedo(i.color, i.uv).a - _Cutoff);
+            #if PROP_CUTOUT
+                clip(propAlbedo(i.color, i.uv).a - _Cutoff);
+            #endif
                 return 0;
             }
             ENDHLSL
@@ -201,12 +209,15 @@ Shader "Inkwave/Prop"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_local_fragment _ PROP_CUTOUT
             struct A { float4 positionOS : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
             struct V { float4 positionCS : SV_POSITION; float4 color : TEXCOORD0; float2 uv : TEXCOORD1; };
             V vert(A i) { V o; o.positionCS = TransformObjectToHClip(i.positionOS.xyz); o.color = i.color; o.uv = i.uv; return o; }
             half4 frag(V i) : SV_Target
             {
-                if (_Cutoff > 0.0) clip(propAlbedo(i.color, i.uv).a - _Cutoff);
+            #if PROP_CUTOUT
+                clip(propAlbedo(i.color, i.uv).a - _Cutoff);
+            #endif
                 return 0;
             }
             ENDHLSL

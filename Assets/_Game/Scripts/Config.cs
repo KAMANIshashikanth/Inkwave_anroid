@@ -452,6 +452,14 @@ namespace Inkwave
             var t = q.Clone();
             t.pixelRatio = UnityEngine.Mathf.Max(q.pixelRatio, TOUCH.minPixelRatio);
             t.msaa = UnityEngine.Mathf.Max(q.msaa, TOUCH.minMsaa);
+            // a weak phone on the default tier: fewer pixels, no MSAA, a quarter-size paint atlas, fewer particles
+            if (DeviceClass.lowEnd && !(settings?.qualityChosen ?? false))
+            {
+                t.pixelRatio = UnityEngine.Mathf.Min(t.pixelRatio, 1.15f);
+                t.msaa = 0;
+                t.paintAtlas = UnityEngine.Mathf.Min(t.paintAtlas, 1024);
+                t.particles *= 0.75f;
+            }
             return t;
         }
 
@@ -727,7 +735,9 @@ namespace Inkwave
         public bool bloom = true;
         public float cameraShake = 1.0f;        // 0..1
         public bool showFps = false;
-        public int fpsCap = 0;                  // frame rate limit: 0 = match the display, else 60 / 30
+        public int fpsCap = 0;                  // frame rate limit: -1 = auto (Core/FramePacer: 60, or a steady 30 when the phone is hot or
+                                                // falling behind), 0 = match the display, else 60 / 30
+        public bool fpsCapChosen = false;       // set when the player picks one; until then touch devices use auto
         public float master = 0.8f, music = 0.6f, sfx = 0.85f;
         public bool colorblind = false;
         public bool minimap = true;

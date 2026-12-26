@@ -94,6 +94,11 @@ namespace Inkwave.World
         int quads;
         bool dryNow;
         float dryValue;
+        // the mip chain: rebuilt with each drying step and otherwise at most every MIP_FRAMES frames — a new splat shows on
+        // mip 0 at once, distant surfaces (the coarser mips) pick it up a frame or two later
+        const int MIP_FRAMES = 3;
+        bool mipsDirty;
+        int mipFrame;
         CommandBuffer cmd;
         MaterialPropertyBlock dryProps;
         readonly List<int> _qb = new List<int>(), _qr = new List<int>();
@@ -495,10 +500,11 @@ namespace Inkwave.World
                 }
                 emitGrowth(g, Mathf.Min(tn, 3), dT, bodyDone);
             }
-            // drying: 1/255 of wetness every 1/40 s (≈ 6.4 s from landing to dry), applied in steps of ≥ 2
+            // drying: 1/255 of wetness every 1/40 s (≈ 6.4 s from landing to dry), applied in steps of ≥ 2 (≥ 4 on the low tier:
+            // a full-atlas pass + mip rebuild 10 times a second instead of 20, the same drying rate)
             _dryAcc += dt;
             int n = Mathf.FloorToInt(_dryAcc * 40);
-            if (n >= 2)
+            if (n >= (G.quality != null && G.quality.id == "low" ? 4 : 2))
             {
                 int k = Math.Min(n, 12);
                 _dryAcc -= k / 40f;
@@ -511,7 +517,8 @@ namespace Inkwave.World
 
         void drawQuads()
         {
-            if (quads == 0 && !dryNow) return;
+            bool mipsDue = mipsDirty && frame - mipFrame >= MIP_FRAMES;
+            if (quads == 0 && !dryNow && !mipsDue) return;
             cmd.Clear();
             cmd.SetRenderTarget(texture);
             if (dryNow)
@@ -526,7 +533,13 @@ namespace Inkwave.World
                 quadMesh.SetSubMesh(0, new SubMeshDescriptor(0, quads * 6), F);
                 cmd.DrawMesh(quadMesh, Matrix4x4.identity, mat, 0, 0);
             }
-            cmd.GenerateMips(texture);
+            if (quads > 0 || dryNow) mipsDirty = true;
+            if (mipsDirty && (dryNow || frame - mipFrame >= MIP_FRAMES))
+            {
+                cmd.GenerateMips(texture);
+                mipsDirty = false;
+                mipFrame = frame;
+            }
             Graphics.ExecuteCommandBuffer(cmd);
             quads = 0;
             dryNow = false;

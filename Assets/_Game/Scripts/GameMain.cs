@@ -67,6 +67,7 @@ namespace Inkwave
             if (cam != null && cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
             applyRenderQuality(touchMode);
             applyFrameCap();
+            PsoWarmup.begin();   // Vulkan pipelines from the shipped traces, built on job threads behind the title screen
             // dev trace (editor / development builds): the local player's special lifecycle in the log, so a press that never
             // reaches the game can be told apart from a special that starts but shows nothing
             if (Debug.isDebugBuild)
@@ -84,6 +85,7 @@ namespace Inkwave
         {
             if (touchMode && !G.settings.qualityChosen) G.settings.quality = "low";
             if (touchMode && !G.settings.shadowsChosen) G.settings.shadows = false;
+            if (touchMode && !G.settings.fpsCapChosen) G.settings.fpsCap = -1;   // auto: 60 while cool, a steady 30 when hot
         }
 
         void applyRenderQuality(bool touchMode)
@@ -103,9 +105,14 @@ namespace Inkwave
             }
         }
 
-        // settings.fpsCap: 0 = match the display (main.js: requestAnimationFrame pacing), else 60 / 30
+        // settings.fpsCap: -1 = auto (Core/FramePacer), 0 = match the display (main.js: requestAnimationFrame pacing), else 60 / 30
+        public static int forceFps;   // -smoketest-fps auto|30|60 (-1 = auto): overrides the setting in autopilot runs
+        public readonly FramePacer pacer = new FramePacer();
+        bool pacerOn => forceFps < 0 || (forceFps == 0 && !autopilot && G.settings.fpsCap < 0);
         void applyFrameCap()
         {
+            if (pacerOn) { Application.targetFrameRate = pacer.target; return; }
+            if (forceFps > 0) { Application.targetFrameRate = forceFps; return; }
             int cap = G.settings.fpsCap;
             if (cap <= 0)
             {
@@ -236,7 +243,7 @@ namespace Inkwave
             var q = G.quality;
             G.paint = new PaintSystem(level, Mathf.Max(512, q.paintAtlas), q.paintAtlas >= 4096 ? 30 : 18);
             bool texlib = Texlib.bind(q, G.input.touch.active);
-            levelView = new LevelView(level, G.paint, q.id != "low", layout.id, texlib);
+            levelView = new LevelView(level, G.paint, q.id != "low", layout.id, texlib, q.id == "low");
             G.nav = new NavGraph(level, G.physics);
             setPalette(pickPalette());
             G.projectiles = new Projectiles();
@@ -689,14 +696,19 @@ namespace Inkwave
         {
             float raw = Time.unscaledDeltaTime;
             fpsAcc += raw; fpsN++;
+            if (pacerOn && pacer.update(raw, G.mode == "match" && G.match != null && !G.match.attract && !G.match.paused && G.match.state == "playing"))
+                Application.targetFrameRate = pacer.target;
             if (fpsAcc > 0.5f) { fps = Mathf.Round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
             float dt = Mathf.Min(Time.deltaTime, 1 / 24f);
             G.time += dt;
             var inp = G.input;
-            inp.poll();
-            inp.pollPad();
-            inp.pollTouch();
-            inp.updateRumble();
+            using (Perf.Input.Auto())
+            {
+                inp.poll();
+                inp.pollPad();
+                inp.pollTouch();
+                inp.updateRumble();
+            }
             var m = G.match;
             bool menuUp = menus != null && menus.visible;
             touch.update(G.mode == "match" && m != null && !m.attract && !menuUp && !(hud?.menuOpen ?? false));
@@ -706,10 +718,16 @@ namespace Inkwave
                 if (G.mode == "match" && !m.attract && !menuUp && inp.wasPressed("Escape") && !autopilot && Time.frameCount != menus?.lastChangeFrame) { pauseMatch(); }
                 else if (!inp.touch.active && !inp.locked && G.mode == "match" && !menuUp && UnityEngine.InputSystem.Mouse.current?.leftButton.wasPressedThisFrame == true && m.state == "playing") inp.requestLock();
                 if (inp.wasPressed("Escape") && menuUp) inp.exitLock();
-                m.updateController(dt);
+                using (Perf.Controller.Auto()) m.updateController(dt);
                 int sub = dt > 1 / 45f ? 2 : 1;   // substep physics on slow frames
-                for (int i = 0; i < sub; i++) m.update(dt / sub);
-                if (!m.paused) { G.projectiles.update(dt); G.subs.update(dt); G.specials.update(dt); }
+                using (Perf.Match.Auto())
+                    for (int i = 0; i < sub; i++) m.update(dt / sub);
+                if (!m.paused)
+                {
+                    using (Perf.Projectiles.Auto()) G.projectiles.update(dt);
+                    using (Perf.Subs.Auto()) G.subs.update(dt);
+                    using (Perf.Specials.Auto()) G.specials.update(dt);
+                }
                 if (m.attract) updateAttract(dt);
                 else if (m.state == "playing" && m.local != null && m.local.alive && G.rig.mode != "follow" && G.rig.mode != "path") G.rig.follow(m.local, true);
             }
@@ -720,11 +738,14 @@ namespace Inkwave
             }
             // between a teardown and the next build (stage change from the stage select) there is no world to draw
             if (G.level == null || G.paint == null || levelView == null) { inp.endFrame(); return; }
-            G.fx.update(dt);
+            using (Perf.Fx.Auto()) G.fx.update(dt);
             // map diorama: held map key during live play (or while waiting to respawn) swoops the view overhead
             G.rig.setMap(m != null && !m.attract && !m.paused && m.state == "playing" && (m.controller?.mapHeld ?? false));
-            G.rig.update(dt, cam.aspect);
-            G.rig.camera.apply(cam);
+            using (Perf.Rig.Auto())
+            {
+                G.rig.update(dt, cam.aspect);
+                G.rig.camera.apply(cam);
+            }
             G.camPos = G.rig.camera.position;
             // local player camera-dependent aim must use this frame's camera
             if (m != null && m.controller != null && m.state == "playing") m.controller.computeAim();
@@ -732,13 +753,17 @@ namespace Inkwave
             var loc = m?.local;
             // the throw arc: while aiming a sub, or holding a charged Cheer Orb
             bool orbReady = loc != null && loc.specialActive != null && loc.specialActive.id == "booyah" && loc.specialActive.data is Booyah.State ob && ob.charge >= 1;
-            G.projectiles.updateArc(loc, loc != null && loc.alive && (loc.weaponRunner.aimingSub || orbReady) && m.state == "playing" && !m.paused);
+            using (Perf.Arc.Auto()) G.projectiles.updateArc(loc, loc != null && loc.alive && (loc.weaponRunner.aimingSub || orbReady) && m.state == "playing" && !m.paused);
             // paint → atlas, shader uniforms
-            G.paint.setView(G.camPos);
-            G.paint.flush(dt);
-            levelView.update(G.paint);
-            if (G.mode == "match" && m != null && !m.attract) hud?.update(dt, m, fps);
-            updateAmbience(dt);
+            using (Perf.Paint.Auto())
+            {
+                G.paint.setView(G.camPos);
+                G.paint.flush(dt);
+            }
+            using (Perf.LevelView.Auto()) levelView.update(G.paint);
+            using (Perf.Hud.Auto()) if (G.mode == "match" && m != null && !m.attract) hud?.update(dt, m, fps);
+            using (Perf.Ambience.Auto()) updateAmbience(dt);
+            if ((Time.frameCount & 63) == 0) PsoWarmup.poll();
             inp.endFrame();
         }
 

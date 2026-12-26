@@ -68,6 +68,7 @@ namespace Inkwave.World
                 string kw = has("HZ_CITY") ? "HZ_CITY" : has("HZ_TERRAIN") ? "HZ_TERRAIN_SHORE" : has("HZ_WATERLINE") ? "HZ_WATERLINE"
                           : has("HZ_SHORE") ? "HZ_SHORE" : has("HZ_GULL") ? "HZ_GULL" : null;
                 if (kw != null) mat.EnableKeyword(kw);
+                if (G.quality != null && G.quality.id == "low") mat.EnableKeyword("SCENERY_LITE");   // (Scenery.shader: cheaper far scenery)
                 mat.SetVector("_BaseColor", m.color != null && m.color.Length >= 3 ? new Vector4(m.color[0], m.color[1], m.color[2], 1) : Vector4.one);
                 mat.SetFloat("_UseVC", m.vertexColors ? 1 : 0);
                 mat.SetFloat("_Roughness", m.roughness);
@@ -102,6 +103,7 @@ namespace Inkwave.World
             mat.SetFloat("_Roughness", rough);
             mat.SetFloat("_Metallic", metal);
             mat.SetFloat("_Cutoff", m.alphaTest);
+            if (m.alphaTest > 0) mat.EnableKeyword("PROP_CUTOUT");   // (no clip in opaque props: Mali keeps early depth / pixel kill)
             if (m.emissive != null && m.emissive.Length >= 3)
                 mat.SetVector("_Emission", new Vector4(m.emissive[0], m.emissive[1], m.emissive[2], 0) * m.emissiveIntensity);
             var tex = texture(m.map);

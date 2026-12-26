@@ -10,6 +10,8 @@
 // plus the night lights (glow attribute: lamps by uNight, > 1.5 = blinking beacons) added after the aerial haze so
 // they punch through it. No Unity fog (three: fog off; the haze replaces it). Attributes (the bake sorts their names):
 // bld TEXCOORD1 + glow TEXCOORD2 (city), aPhase TEXCOORD1 + glow TEXCOORD2 (gull), glow TEXCOORD1 (the rest).
+// SCENERY_LITE (the phone's low tier, World/StageMaterials): two noise octaves for the hills instead of nine, and a
+// plain diffuse light (sun + ambient, no specular / reflection probe) — this is all far away and rough.
 Shader "Inkwave/Env/Scenery"
 {
     Properties
@@ -78,6 +80,7 @@ Shader "Inkwave/Env/Scenery"
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
+            #pragma multi_compile_local_fragment _ SCENERY_LITE
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             struct Varyings
@@ -166,9 +169,15 @@ Shader "Inkwave/Env/Scenery"
                     float3 wn = normalize(i.hzNormal);
                     float hgt = vHzWorld.y - WATER_Y;
                     float2 tp = vHzWorld.xz;
+                #if SCENERY_LITE
+                    float n1 = vnoise2(tp * 0.011) * 0.62 + vnoise2(tp * 0.0176 + 3.7) * 0.38;
+                    float n2 = vnoise2(tp * 0.05);
+                    float nt = n2;
+                #else
                     float n1 = fbm2(tp * 0.011);
                     float n2 = vnoise2(tp * 0.05) * 0.6 + vnoise2(tp * 0.17) * 0.4;
                     float nt = vnoise2(tp * 0.3) * 0.55 + vnoise2(tp * 0.83 + 7.0) * 0.45;
+                #endif
                     float3 tint = diffuse;
                     float slope = 1.0 - wn.y;
                     float3 grass = tint * lerp(0.9, 1.08, n1);
@@ -239,7 +248,12 @@ Shader "Inkwave/Env/Scenery"
                 surf.occlusion = 1;
                 surf.alpha = 1;
                 surf.emission = emission;
+            #if SCENERY_LITE
+                Light sun = GetMainLight(inputData.shadowCoord, inputData.positionWS, inputData.shadowMask);
+                float3 col = diffuse * (1.0 - _Metallic) * (inputData.bakedGI + sun.color * (sun.distanceAttenuation * sun.shadowAttenuation * saturate(dot(n, sun.direction)))) + emission;
+            #else
                 float3 col = UniversalFragmentPBR(inputData, surf).rgb;
+            #endif
             #if HZ_CITY
                 {
                     // glass reflects the sky gradient (grazing angles → mirror-bright), so towers pick up the sky's colours

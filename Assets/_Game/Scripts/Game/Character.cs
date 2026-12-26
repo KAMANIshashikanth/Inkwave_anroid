@@ -324,6 +324,7 @@ namespace Inkwave
         float hopPhase; bool hopAir; float sqYaw; Vector3 sqPos; Quaternion sqQuat = Quaternion.identity; bool sqInit;
         float sqBlink, sqRoll;
         float drumAngle; bool visible = true; readonly float[] ikErr = new float[4];
+        float _poseDt; readonly int _poseSlot = _poseSlots++; static int _poseSlots;   // far-tier half-rate posing
         // hair springs
         readonly float[] hx, hv, tipX, tipV;
         float headRY, headRZ, earT; bool bombHeld; float bombT; bool _subPrev;
@@ -991,11 +992,20 @@ namespace Inkwave
             bool shown = go.activeInHierarchy;
             if (kidScale > 0.001f && shown)
             {
-                _updateFeet(dt, s);
-                _buildPose(dt, s);
-                _applyPose(dt, s);
+                // a far-tier figure (small on screen, no face / fingers / jiggle) that is not the local player poses every
+                // other frame, in step with half of the others; the skipped frame's time goes into the next pose
+                _poseDt += dt;
+                bool skip = lifeLv == 0 && !isLocal && ((Time.frameCount + _poseSlot) & 1) == 1 && _poseDt < 0.05f;
+                if (!skip)
+                {
+                    float pdt = _poseDt; _poseDt = 0; _dt = pdt;
+                    _updateFeet(pdt, s);
+                    _buildPose(pdt, s);
+                    _applyPose(pdt, s);
+                    _dt = dt;
+                }
             }
-            else { feetValid = false; headInit = false; _headSet = false; }
+            else { feetValid = false; headInit = false; _headSet = false; _poseDt = 0; }
             if (shown) _updateSquid(dt, s); else sqInit = false;
             _updateMaterials(dt, s);
             _updateLod(dt);

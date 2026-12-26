@@ -54,10 +54,19 @@ namespace Inkwave
         {
             if (!listeners.TryGetValue(name, out var set) || set.Count == 0) return;
             payload ??= new Ev();
-            // copy: a listener may unsubscribe itself (or others) while the event is being delivered
-            var snapshot = set.ToArray();
-            for (int i = 0; i < snapshot.Length; i++) snapshot[i](payload);
+            // copy: a listener may unsubscribe itself (or others) while the event is being delivered. The copy goes into a
+            // buffer reused per nesting depth (a listener may emit in turn), so delivering an event allocates nothing.
+            int n = set.Count;
+            if (_depth >= _scratch.Length) { var snapshot = set.ToArray(); for (int i = 0; i < n; i++) snapshot[i](payload); return; }
+            var buf = _scratch[_depth];
+            if (buf == null || buf.Length < n) _scratch[_depth] = buf = new Action<Ev>[Mathf.NextPowerOfTwo(Mathf.Max(4, n))];
+            set.CopyTo(buf);
+            _depth++;
+            try { for (int i = 0; i < n; i++) buf[i](payload); }
+            finally { _depth--; Array.Clear(buf, 0, n); }
         }
+        static readonly Action<Ev>[][] _scratch = new Action<Ev>[16][];
+        static int _depth;
 
         public static void clearListeners() => listeners.Clear();
 

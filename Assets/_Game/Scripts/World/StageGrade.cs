@@ -25,6 +25,8 @@ namespace Inkwave.World
                 var src = res.activeColorTexture;
                 var desc = rg.GetTextureDesc(src);
                 desc.name = "_InkwaveGrade"; desc.clearBuffer = false;
+                // a plain target: the camera colour may be multisampled, but the grade's output needs no MSAA storage
+                desc.msaaSamples = MSAASamples.None; desc.bindTextureMS = false;
                 var dst = rg.CreateTexture(desc);
                 rg.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(src, dst, mat, 0), "Inkwave Grade");
                 res.cameraColor = dst;
@@ -113,6 +115,7 @@ namespace Inkwave.World
         static BloomPass bloomPass;
         static bool bloomOn;
         public static bool active => pass != null;
+        public static bool skip;   // the perf bench (Dev/SmokeTest -smoketest-bench): leave the grade + bloom passes out
 
         static readonly float[] DefaultBloom = { 0.28f, 0.45f, 2.4f };   // renderer.js BLOOM
 
@@ -198,6 +201,7 @@ namespace Inkwave.World
         {
             if (pass == null || (cam.cameraType != CameraType.Game && cam.cameraType != CameraType.SceneView)) return;
             if (MarinaReflection.isReflection(cam)) return;   // the mirror stays linear HDR: the sea composites it before the grade
+            if (skip) return;
             var cd = cam.GetUniversalAdditionalCameraData();
             if (cd == null || cd.scriptableRenderer == null) return;
             mat.SetFloat("_Aspect", cam.aspect);

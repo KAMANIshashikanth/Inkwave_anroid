@@ -48,7 +48,7 @@ namespace Inkwave
                 new Row { key = "shadows", label = "Shadows", type = "toggle", help = "Soft sun shadows. Turn off for extra speed and battery." },
                 new Row { key = "bloom", label = "Bloom glow", type = "toggle", help = "A soft glow around bright ink and lamps (Medium quality and up). Applies from the next stage load." },
                 new Row { key = "showFps", label = "Show FPS counter", type = "toggle", help = "Displays frames per second in the corner during matches." },
-                new Row { key = "fpsCap", label = "Frame rate limit", type = "seg", options = new (object, string)[] { (0, "Max"), (60, "60"), (30, "30") }, help = "Max follows your display. 30 gives longer battery life." },
+                new Row { key = "fpsCap", label = "Frame rate limit", type = "seg", options = new (object, string)[] { (-1, "Auto"), (0, "Max"), (60, "60"), (30, "30") }, help = "Auto plays at 60 and settles on a steady 30 when the phone gets warm or cannot keep up — cooler, longer battery. Max follows your display." },
             } },
             new Tab { id = "audio", label = "Audio", icon = "speaker", blurb = "Master, music and sound-effect levels.", rows = new[]
             {
@@ -202,7 +202,7 @@ namespace Inkwave
         bool getB(string k) { var s = G.settings; switch (k) { case "touchInvertY": return s.touchInvertY; case "leftHanded": return s.leftHanded; case "invertY": return s.invertY; case "shadows": return s.shadows; case "bloom": return s.bloom; case "showFps": return s.showFps; case "colorblind": return s.colorblind; case "minimap": return s.minimap; } return false; }
         void setB(string k, bool v) { var s = G.settings; switch (k) { case "touchInvertY": s.touchInvertY = v; break; case "leftHanded": s.leftHanded = v; break; case "invertY": s.invertY = v; break; case "shadows": s.shadows = v; s.shadowsChosen = true; break; case "bloom": s.bloom = v; break; case "showFps": s.showFps = v; break; case "colorblind": s.colorblind = v; break; case "minimap": s.minimap = v; break; } }
         object getO(string k) { var s = G.settings; switch (k) { case "touchControls": return s.touchControls; case "quality": return s.quality; case "fpsCap": return s.fpsCap; case "difficulty": return s.difficulty; case "matchLength": return s.matchLength; } return null; }
-        void setO(string k, object v) { var s = G.settings; switch (k) { case "touchControls": s.touchControls = (string)v; break; case "quality": s.quality = (string)v; s.qualityChosen = true; break; case "fpsCap": s.fpsCap = (int)v; break; case "difficulty": s.difficulty = (string)v; break; case "matchLength": s.matchLength = (float)v; break; } }
+        void setO(string k, object v) { var s = G.settings; switch (k) { case "touchControls": s.touchControls = (string)v; break; case "quality": s.quality = (string)v; s.qualityChosen = true; break; case "fpsCap": s.fpsCap = (int)v; s.fpsCapChosen = true; break; case "difficulty": s.difficulty = (string)v; break; case "matchLength": s.matchLength = (float)v; break; } }
 
         void changed(Row r)
         {

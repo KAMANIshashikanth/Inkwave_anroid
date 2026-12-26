@@ -14,6 +14,11 @@
 // The mesh sits under the Z-mirrored world root, so Unity world space is three space mirrored: any cross product of
 // world vectors flips sign — the face bitangent is -cross(N, T) here (three: cross(N, T)). Patterns keyed to world
 // position read the three-space position (vWPos = positionWS with z negated).
+//
+// LEVEL_LITE (the phone's low tier, World/LevelView): hex anti-tiling becomes one plain texlib tap (3 samples instead of
+// 9), and the close-up ink relief takes its gradient from 4 bilinear taps instead of the 12-tap B-spline. The clear
+// coat's own work (its GGX per light and its environment reflection) runs only where there is ink, on every tier: the
+// coat is weighted by the ink amount, so pixels without ink came out the same without it.
 Shader "Inkwave/Level"
 {
     Properties
@@ -47,6 +52,7 @@ Shader "Inkwave/Level"
             #pragma multi_compile_local_fragment _ INK_RIPPLES
             #pragma multi_compile_local_fragment _ USE_TEXLIB
             #pragma multi_compile_local_fragment _ GRATE
+            #pragma multi_compile_local_fragment _ LEVEL_LITE
             #pragma require 2darray
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -181,6 +187,9 @@ Shader "Inkwave/Level"
                 else if (ly > lx * 144.0) gx = lx > 1e-20 ? gx * sqrt(ly / (lx * 144.0)) : float2(gy.y, -gy.x) / 12.0;
                 TexlibSample r;
                 float3 n; float nl;
+            #if LEVEL_LITE
+                if (mode == TEXLIB_HEX) mode = TEXLIB_PLAIN;   // one tap: the tiling shows a little, at a third of the cost
+            #endif
                 if (mode == TEXLIB_HEX)
                 {
                     float3 w; int2 v1, v2, v3;
@@ -317,13 +326,13 @@ Shader "Inkwave/Level"
 
             // One punctual light through the level material: URP's base BRDF (diffuse + pigment specular) plus three's coat.
             // Also used by the dusk lamp pools (levelMaterial.js LAMP_LIGHTS) when a stage has decor lamps.
-            void inkDirect(float3 L, float3 col, float3 N, float3 V, BRDFData brdf, float ccRough, float ccF0, float ccF90,
+            void inkDirect(float3 L, float3 col, float3 N, float3 V, BRDFData brdf, float ccRough, float ccF0, float ccF90, bool coat,
                            inout float3 dDiff, inout float3 dSpec, inout float3 ccSpec)
             {
                 float3 rad = col * saturate(dot(N, L));
                 dDiff += brdf.diffuse * rad;
                 dSpec += brdf.specular * DirectBRDFSpecular(brdf, N, L, V) * rad;
-                ccSpec += rad * inkCoatGGX(N, L, V, ccRough, ccF0, ccF90);
+                if (coat) ccSpec += rad * inkCoatGGX(N, L, V, ccRough, ccF0, ccF90);   // (the coat is weighted by the ink)
             }
 
             half4 frag(Varyings i) : SV_Target
@@ -583,10 +592,18 @@ Shader "Inkwave/Level"
                     float seam2 = l2.r / max(l2.a, 1e-3);
                     if (near > 0.0 && l2.a > 0.002 && (l2.a < 0.998 || pnt.a < 0.998 || (seam2 > 0.006 && seam2 < 0.994)))
                     {
+                    #if LEVEL_LITE
+                        // central differences of the bilinear atlas, per texel (the cubic's gradient units)
+                        float2 st = vPaintUv * _AtlasSize - 0.5;
+                        float4 cX = (inkTap(st + float2(1, 0)) - inkTap(st - float2(1, 0))) * 0.5;
+                        float4 cY = (inkTap(st + float2(0, 1)) - inkTap(st - float2(0, 1))) * 0.5;
+                        gX = cX * near; gY = cY * near;
+                    #else
                         float4 cX, cY;
                         float4 cub = paintCubic(vPaintUv, cX, cY);
                         pnt = lerp(pnt, cub, near);
                         gX = cX * near; gY = cY * near;
+                    #endif
                     }
                     float amt = pnt.a;
                     float fw = fwidth(amt);
@@ -779,8 +796,9 @@ Shader "Inkwave/Level"
                 // direct light: the sun, then the dusk lamp pools
                 float3 dDiff = 0, dSpec = 0, ccSpec = 0;
                 Light mainL = GetMainLight(TransformWorldToShadowCoord(i.positionWS), i.positionWS, half4(1, 1, 1, 1));
+                bool coat = gInk > 0.0;
                 inkDirect(mainL.direction, mainL.color * (mainL.distanceAttenuation * mainL.shadowAttenuation), wn, V, brdf,
-                          ccRough, ccF0, ccF90, dDiff, dSpec, ccSpec);
+                          ccRough, ccF0, ccF90, coat, dDiff, dSpec, ccSpec);
                 // levelMaterial.js LAMP_LIGHTS: at dusk the street lamps (Halyard's decor.lamps) pool warm light on the deck —
                 // each bulb a punctual light through the same BRDF, windowed to LAMP_R = 10 m, no shadows. _InkLampCol is
                 // three's colour / π, like the sun (World/LevelView.setLamps).
@@ -791,7 +809,7 @@ Shader "Inkwave/Level"
                     float d2 = dot(lw, lw);
                     if (d2 > 100.0) continue;
                     float lwK = saturate(1.0 - d2 * d2 / 10000.0);
-                    inkDirect(normalize(lw), _InkLampCol.rgb * (lwK * lwK / max(d2, 0.35)), wn, V, brdf, ccRough, ccF0, ccF90, dDiff, dSpec, ccSpec);
+                    inkDirect(normalize(lw), _InkLampCol.rgb * (lwK * lwK / max(d2, 0.35)), wn, V, brdf, ccRough, ccF0, ccF90, coat, dDiff, dSpec, ccSpec);
                 }
 
                 // indirect: SH = hemisphere + IBL irradiance. INK_LIGHT_MAPS: ink keeps its hue in shade (the blue sky's
@@ -817,16 +835,16 @@ Shader "Inkwave/Level"
                              * EnvironmentBRDFSpecular(brdf, Pow4(1.0 - NoV));
                 // the coat's reflection. INK_LIGHT_MAPS: stylised wet reflections — pushed toward a neutral sheen so a blue
                 // sky never turns yellow ink olive, then tinted a little by the pigment underneath (a thick coloured gel)
-                float3 ccRad = GlossyEnvironmentReflection(R, i.positionWS, ccRough, 1.0, sUV);
-                if (gInk > 0.0)
+                if (coat)
                 {
+                    float3 ccRad = GlossyEnvironmentReflection(R, i.positionWS, ccRough, 1.0, sUV);
                     float cl = dot(ccRad, LW);
                     float3 tint = gInkCol / max(dot(gInkCol, LW), 1e-3);
                     ccRad = lerp(ccRad, lerp(cl.xxx, cl * min(tint, 2.5), 0.3), 0.6 * gInk);
                     ccRad *= 1.0 + gInk * (0.25 + 0.3 * gFresh) + gWake * 0.7;
+                    float2 fab = inkDFG(NoV, ccRough);
+                    ccSpec += ccRad * (ccF0 * fab.x + ccF90 * fab.y) * bao;
                 }
-                float2 fab = inkDFG(NoV, ccRough);
-                ccSpec += ccRad * (ccF0 * fab.x + ccF90 * fab.y) * bao;
 
                 // three's composite: everything under the coat dims by the coat's Fresnel, then the coat adds on top
                 half4 col = half4(dDiff + dSpec + (iDiff + iSpec) * surf.occlusion + surf.emission, 1);

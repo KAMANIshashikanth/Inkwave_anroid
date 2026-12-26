@@ -1109,7 +1109,7 @@ namespace Inkwave
             ch.root.localPosition = new Vector3(pos.x, pos.y + smoothY + (specialActive?.seat ?? 0), pos.z);
             ch.root.localRotation = Quaternion.AngleAxis(yaw * Mathf.Rad2Deg, Vector3.up);
             ch.setHurt(Mathf.Max(hurtFlash, 1 - hp / PLAYER.hp) * (hp < PLAYER.hp ? 1 : 0), G.teamColors[enemyTeam]);
-            ch.update(dt, a);
+            using (Perf.Character.Auto()) ch.update(dt, a);
             events(a);
             // swim wake
             if (a.form == "swim" && hs > 2 && G.fx != null)

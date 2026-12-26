@@ -221,21 +221,34 @@ namespace Inkwave
             for (int i = n; i < trackMarks.Count; i++) if (trackMarks[i].gameObject.activeSelf) trackMarks[i].gameObject.SetActive(false);
         }
 
+        int _fpsKey = -2, _timerKey = -1, _squadKey = -1, _spKey = int.MinValue;
+        Color _sqC0, _sqC1;
+
         public void update(float dt, Match m, float fps)
         {
-            fpsText.text = G.settings.showFps || GameMain.autopilot || Debug.isDebugBuild ? $"{fps:0} fps" : "";
+            // (each string is rebuilt only when what it shows changes: no garbage per frame, no canvas rebuild)
+            int fpsKey = G.settings.showFps || GameMain.autopilot || Debug.isDebugBuild ? Mathf.RoundToInt(fps) : -1;
+            if (fpsKey != _fpsKey) { _fpsKey = fpsKey; fpsText.text = fpsKey >= 0 ? $"{fpsKey} fps" : ""; }
             if (m == null) return;
             float t = Mathf.Max(0, m.time);
-            timer.text = $"{Mathf.FloorToInt(t / 60)}:{Mathf.FloorToInt(t % 60):00}";
+            int secs = Mathf.FloorToInt(t);
+            if (secs != _timerKey) { _timerKey = secs; timer.text = $"{Mathf.FloorToInt(t / 60)}:{Mathf.FloorToInt(t % 60):00}"; }
             // squads: one marker per player, hollow while splatted
-            string sq(int team)
+            int sqKey = 0, bit = 0;
+            foreach (var a in m.actors) { if (a.alive) sqKey |= 1 << bit; if (a.team == 1) sqKey |= 1 << (bit + 16); bit++; }
+            sqKey ^= m.actors.Count << 28;
+            if (sqKey != _squadKey || G.teamColors[0] != _sqC0 || G.teamColors[1] != _sqC1)
             {
-                var s = new System.Text.StringBuilder();
-                foreach (var a in m.actors) if (a.team == team) s.Append(a.alive ? "●" : "○");
-                return $"<color=#{ColorUtility.ToHtmlStringRGB(G.teamColors[team])}>{s}</color>";
+                _squadKey = sqKey; _sqC0 = G.teamColors[0]; _sqC1 = G.teamColors[1];
+                string sq(int team)
+                {
+                    var s = new System.Text.StringBuilder();
+                    foreach (var a in m.actors) if (a.team == team) s.Append(a.alive ? "●" : "○");
+                    return $"<color=#{ColorUtility.ToHtmlStringRGB(G.teamColors[team])}>{s}</color>";
+                }
+                squads.supportRichText = true;
+                squads.text = $"{sq(0)}     {sq(1)}";
             }
-            squads.supportRichText = true;
-            squads.text = $"{sq(0)}     {sq(1)}";
             var loc = m.local;
             if (loc != null)
             {
@@ -245,9 +258,14 @@ namespace Inkwave
                 specialFill.color = loc.specialReady() ? Color.Lerp(new Color(1, 0.85f, 0.2f), Color.white, Mathf.PingPong(Time.time * 3, 1)) : new Color(1, 0.85f, 0.2f);
                 // hud.js: "NN%" while charging, "READY!" + keycap F when full (touch: the SP button), the name while active
                 string spName = Config.SPECIALS.TryGetValue(loc.specialId, out var spd) ? spd.name : loc.specialId;
-                specialText.text = loc.specialActive != null ? spName.ToUpperInvariant()
-                    : loc.specialReady() ? (G.input.touch.active ? "READY!  tap SP" : "READY!  [F]")
-                    : $"SP {Mathf.FloorToInt(loc.specialFrac() * 100)}%";
+                int spKey = loc.specialActive != null ? -1 - (spName?.GetHashCode() & 0xffff ?? 0) * 4 : loc.specialReady() ? (G.input.touch.active ? 1000 : 1001) : Mathf.FloorToInt(loc.specialFrac() * 100);
+                if (spKey != _spKey)
+                {
+                    _spKey = spKey;
+                    specialText.text = loc.specialActive != null ? spName.ToUpperInvariant()
+                        : loc.specialReady() ? (G.input.touch.active ? "READY!  tap SP" : "READY!  [F]")
+                        : $"SP {Mathf.FloorToInt(loc.specialFrac() * 100)}%";
+                }
                 specialText.color = loc.specialReady() ? Color.Lerp(new Color(1, 0.85f, 0.2f), Color.white, Mathf.PingPong(Time.time * 3, 1)) : Color.white;
                 hpFill.fillAmount = loc.hp / PLAYER.hp;
                 var c = m.controller;
