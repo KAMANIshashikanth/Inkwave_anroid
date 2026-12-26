@@ -31,6 +31,7 @@ namespace Inkwave
     public static class ZoneMarks
     {
         const int MAXZ = 8;              // zones per match (centre 1–2 + two sides; headroom)
+        const float GHOST_D = 0.7f;      // the inactive ghost line is drawn within this many metres of the outline (shader: ≤ 0.6)
         const float RING = 2.2f;         // metres of edge band geometry (border + glow); the core fill carries d = RING
         const float CURTAIN = 1.7f;      // light curtain height (m)
         const float LIFT = 0.02f;        // floor overlay offset (m)
@@ -298,11 +299,13 @@ namespace Inkwave
                 foreach (var c in C) { R.bx0 = Mathf.Min(R.bx0, c.x); R.bx1 = Mathf.Max(R.bx1, c.x); R.bz0 = Mathf.Min(R.bz0, c.y); R.bz1 = Mathf.Max(R.bz1, c.y); }
                 regions.Add(R);
             }
-            void emitPoly(Region R, List<Vector2> poly, Func<float, float, Vector2> attr, bool fan)
+            // kind 0: the outer edge band (d < GHOST_D: the ghost line lives here) · 0.25: the inner band + the core fill —
+            // the vertex shader folds those (and the curtains) away while the zone is inactive (they would only discard)
+            void emitPoly(Region R, List<Vector2> poly, Func<float, float, Vector2> attr, bool fan, float kind = 0)
             {
                 if (poly.Count < 3) return;
                 int b = pos.Count;
-                foreach (var p in poly) { pos.Add(new Vector3(p.x, R.y(p.x, p.y) + LIFT, p.y)); var ds = attr(p.x, p.y); info.Add(new Vector4(zi, 0, ds.x, ds.y)); }
+                foreach (var p in poly) { pos.Add(new Vector3(p.x, R.y(p.x, p.y) + LIFT, p.y)); var ds = attr(p.x, p.y); info.Add(new Vector4(zi, kind, ds.x, ds.y)); }
                 if (fan) { for (int i = 1; i < poly.Count - 1; i++) { idx.Add(b); idx.Add(b + i); idx.Add(b + i + 1); } return; }
                 var tri = new List<int>(); triangulate(poly, tri);
                 foreach (int t in tri) idx.Add(b + t);
@@ -327,11 +330,15 @@ namespace Inkwave
                         var trap = new List<Vector2> { poly[i], poly[j], O.Q[j], O.Q[i] };
                         if (!overlaps(R, trap)) continue;
                         Vector2 A = poly[i], nn = O.nrm[i], tt = O.tan[i]; float s0 = O.S[i];
-                        emitPoly(R, clip(trap, R.planes), (x, z) => new Vector2(Mathf.Max(0, (x - A.x) * nn.x + (z - A.y) * nn.y), s0 + (x - A.x) * tt.x + (z - A.y) * tt.y), true);
+                        var cut = clip(trap, R.planes);
+                        float nA = nn.x * A.x + nn.y * A.y;
+                        Vector2 attrF(float x, float z) => new Vector2(Mathf.Max(0, (x - A.x) * nn.x + (z - A.y) * nn.y), s0 + (x - A.x) * tt.x + (z - A.y) * tt.y);
+                        emitPoly(R, clipHalf(cut, new Vector3(-nn.x, -nn.y, nA + GHOST_D)), attrF, true);          // d ≤ GHOST_D
+                        emitPoly(R, clipHalf(cut, new Vector3(nn.x, nn.y, -nA - GHOST_D)), attrF, true, 0.25f);   // d ≥ GHOST_D
                     }
                     // core fill
                     float D = O.D;
-                    if (overlaps(R, O.Q)) emitPoly(R, clip(O.Q, R.planes), (x, z) => new Vector2(D, 0), false);
+                    if (overlaps(R, O.Q)) emitPoly(R, clip(O.Q, R.planes), (x, z) => new Vector2(D, 0), false, 0.25f);
                     // light curtain along the outline, 4 cm inside it (clear of any wall the outline is snapped to)
                     for (int i = 0; i < n; i++)
                     {

@@ -62,6 +62,8 @@ namespace Inkwave.Dev
             if (Arg("-smoketest-fx") == "off") GameMain.noFx = true;
             if (Arg("-smoketest-screenfx") == "off") GameMain.noScreenFx = true;
             if (Arg("-smoketest-wake") == "off") GameMain.noWake = true;
+            if (float.TryParse(Arg("-smoketest-scale"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sc)) GameMain.scaleOverride = sc;
+            if (int.TryParse(Arg("-smoketest-msaa"), out var ms)) GameMain.msaaOverride = ms;
             if (Arg("-smoketest-kiddetail") == "off") CharacterMats.detail = false;
             if (Arg("-smoketest-fps") is string fa) GameMain.forceFps = fa == "auto" ? -1 : int.TryParse(fa, out var fv) ? fv : 0;
             if (Arg("-smoketest-roster") == "random")
@@ -98,6 +100,8 @@ namespace Inkwave.Dev
             perf = HasArg("-smoketest-perf");
             Log($"start: screen {Screen.width}x{Screen.height}, timescale {ts}, match {GameMain.matchSeconds}s{(perf ? ", perf" : "")}");
             if (GameMain.randomRoster) Log($"roster: random seed {GameMain.rosterSeed}");
+            if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline is UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset urp)
+                Log($"render: quality {G.quality?.id} scale {urp.renderScale:0.000} ({Screen.width * urp.renderScale:0}x{Screen.height * urp.renderScale:0}) msaa {urp.msaaSampleCount} dpi {Screen.dpi:0} api {SystemInfo.graphicsDeviceType} gpu {SystemInfo.graphicsDeviceName}");
             yield return new WaitForSecondsRealtime(1.0f);
             Time.timeScale = ts;
             yield return Shot("01_intro");
@@ -162,12 +166,14 @@ namespace Inkwave.Dev
             float shotEvery = Mathf.Max(8, GameMain.matchSeconds / 4);
             float next = shotEvery; int k = 3;
             bool bench = perf && HasArg("-smoketest-bench"); float playT0 = Time.unscaledTime;
+            bool census = HasArg("-smoketest-census");
             bool mapHold = HasArg("-smoketest-maphold"); int mh = 0;
             while (m.state == "playing")
             {
                 float fps = 1 / Mathf.Max(1e-4f, Time.unscaledDeltaTime);
                 fpsSum += fps; fpsN++; fpsMin = Mathf.Min(fpsMin, fps);
                 if (bench && Time.unscaledTime - playT0 > 15) { bench = false; yield return Bench(); }
+                if (census && Time.unscaledTime - playT0 > 12) { census = false; TriCensus(); }
                 if (perf) { perfRec.Sample(); yield return null; continue; }
                 if (m.duration - m.time >= next) { next += shotEvery; yield return Shot($"{k++:00}_play"); }
                 if (mapHold && G.local != null && ((mh == 0 && m.duration - m.time > 20 && G.local.alive) || (mh == 1 && !G.local.alive && G.local.respawnTimer > 1.5f)))
@@ -220,6 +226,30 @@ namespace Inkwave.Dev
             bool ok = errors == 0 && cov.x > 0 && cov.y > 0;
             Log(ok ? "PASS" : "FAIL");
             Finish(ok ? 0 : 1);
+        }
+
+        // -smoketest-census: the triangles of every renderer drawn this frame (any camera), by object group — where the
+        // vertex work goes (the phone is vertex-bound at its render scale)
+        void TriCensus()
+        {
+            var by = new System.Collections.Generic.Dictionary<string, (long tris, int n)>();
+            long total = 0;
+            foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                if (!r.enabled || !r.gameObject.activeInHierarchy || !r.isVisible) continue;
+                Mesh m = r is SkinnedMeshRenderer s ? s.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
+                if (m == null) continue;
+                long t = 0; for (int i = 0; i < m.subMeshCount; i++) t += m.GetIndexCount(i) / 3;
+                var tr = r.transform; string key = tr.name;
+                while (tr.parent != null && tr.parent.parent != null) { tr = tr.parent; key = tr.name + "/" + key.Split('/')[0]; }
+                key = key.Split('/')[0] + (r is SkinnedMeshRenderer ? " (skinned)" : "");
+                if (key.StartsWith("stage:")) key = "stage " + System.Text.RegularExpressions.Regex.Replace(r.name, @"_\d+$", "") + " [" + (r.sharedMaterial != null ? r.sharedMaterial.shader.name : "-") + "]";
+                by.TryGetValue(key, out var v); by[key] = (v.tris + t, v.n + 1); total += t;
+            }
+            var list = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, (long tris, int n)>>(by);
+            list.Sort((a, b) => b.Value.tris.CompareTo(a.Value.tris));
+            Log($"census: {total:#,0} triangles in visible renderers (shadow casters included)");
+            for (int i = 0; i < Mathf.Min(18, list.Count); i++) Log($"census:   {list[i].Value.tris,10:#,0}  x{list[i].Value.n,-4} {list[i].Key}");
         }
 
         IEnumerator Shot(string name)

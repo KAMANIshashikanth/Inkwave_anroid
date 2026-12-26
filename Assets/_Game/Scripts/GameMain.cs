@@ -38,6 +38,8 @@ namespace Inkwave
         public static bool noScreenFx, noWake;   // -smoketest-screenfx off / -smoketest-wake off (A/B frame-rate runs)
         public static bool smokeMapHold;     // -smoketest-maphold: the smoke holds the map open (the autopilot has no controller)
         public static bool noFx;            // -smoketest-fx off: the stub Fx (no particles, no hooks) for A/B frame-rate runs
+        public static float scaleOverride;    // -smoketest-scale f: the render scale instead of the tier's (A/B: fragment-bound?)
+        public static int msaaOverride = -1;  // -smoketest-msaa n: MSAA samples instead of the tier's
         public static bool noBloom;         // -smoketest-bloom off: the tier keeps its bloom setting but the pass is skipped (A/B frame-rate runs)
         public static bool randomRoster;    // -smoketest-roster random: every bot gets a random weapon / sub / special
         public static int rosterSeed;       // the roster's RNG seed (logged in summary.txt so a run can be replayed)
@@ -114,6 +116,8 @@ namespace Inkwave
             {
                 urp.renderScale = touchMode ? Mathf.Clamp(q.pixelRatio / Mathf.Max(1, dpr), 0.5f, 1f) : 1f;
                 urp.msaaSampleCount = q.msaa >= 4 ? 4 : q.msaa >= 2 ? 2 : 1;
+                if (scaleOverride > 0) urp.renderScale = scaleOverride;
+                if (msaaOverride >= 0) urp.msaaSampleCount = msaaOverride >= 4 ? 4 : msaaOverride >= 2 ? 2 : 1;
                 urp.shadowDistance = 60;
                 // environment.js _fitShadow: ONE sun shadow map over the arena at the tier's size (not URP's 4 cascades,
                 // which redraw the whole-stage dressing meshes four times)

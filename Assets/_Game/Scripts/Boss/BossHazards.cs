@@ -110,7 +110,7 @@ namespace Inkwave.Boss
         public readonly BossEntity boss;
         public readonly List<BossMove> moves = new List<BossMove>();       // active + recently finished (barrels outlive their move)
         readonly HashSet<(float t0, int kind, int i, int who)> hits = new HashSet<(float, int, int, int)>();   // one-shot hits dealt
-        float prevBt;
+        float prevBt, _fxDt;
         public float dead = -1;            // boss time of the defeat: nothing lands after it
         public readonly HazardFX fx;
         readonly BossThreat _thr = new BossThreat();
@@ -164,7 +164,9 @@ namespace Inkwave.Boss
             float prev = prevBt;
             if (live) _hurtLocal(prev, bt, dt);
             prevBt = bt;
-            fx.draw(this, bt, dt, live);
+            // the visuals once per rendered frame (an earlier physics substep is never drawn: Character.deferPose)
+            _fxDt += dt;
+            if (!Character.deferPose) { fx.draw(this, bt, _fxDt, live); _fxDt = 0; }
         }
 
         // ------------------------------------------------------------------------------- victim-side damage

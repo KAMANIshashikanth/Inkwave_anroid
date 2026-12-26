@@ -23,6 +23,10 @@ namespace Inkwave
         public static readonly ProfilerMarker LevelView = new ProfilerMarker("Ink.LevelView");
         public static readonly ProfilerMarker Hud = new ProfilerMarker("Ink.Hud");
         public static readonly ProfilerMarker Ambience = new ProfilerMarker("Ink.Ambience");
+        // Boss Battle (inside Ink.Match): the whole boss, its model / animator, its hazards (damage, paint, visuals)
+        public static readonly ProfilerMarker Boss = new ProfilerMarker("Ink.Boss");
+        public static readonly ProfilerMarker BossModel = new ProfilerMarker("Ink.Boss.Model");
+        public static readonly ProfilerMarker BossHz = new ProfilerMarker("Ink.Boss.Hz");
         // inside Ink.Hud
         public static readonly ProfilerMarker HudFx = new ProfilerMarker("Ink.Hud.Fx");
         public static readonly ProfilerMarker HudTop = new ProfilerMarker("Ink.Hud.Top");
@@ -35,6 +39,7 @@ namespace Inkwave
         {
             "Ink.Input", "Ink.Controller", "Ink.Match", "Ink.Bots", "Ink.Actors", "Ink.Character", "Ink.Projectiles", "Ink.Subs",
             "Ink.Specials", "Ink.Fx", "Ink.Rig", "Ink.Arc", "Ink.Paint", "Ink.LevelView", "Ink.Hud", "Ink.Ambience",
+            "Ink.Boss", "Ink.Boss.Model", "Ink.Boss.Hz",
             "Ink.Hud.Fx", "Ink.Hud.Top", "Ink.Hud.Cross", "Ink.Hud.Map", "Ink.Hud.World",
         };
     }

@@ -70,7 +70,7 @@ namespace Inkwave.Boss
         public readonly BossState st = new BossState();
         public readonly BossBrain brain;
         public BossMode bossMode;
-        float _paintBt;
+        float _paintBt, _modelDt, _crabDt;
         readonly Dictionary<Actor, float> _rain = new Dictionary<Actor, float>(); float _rainT;
         readonly List<Action> unsubs = new List<Action>();
         readonly List<Actor> _rainKeys = new List<Actor>();
@@ -139,9 +139,12 @@ namespace Inkwave.Boss
             bool lv = live() && visible;
             if (!lv && hz.dead < 0 && (dead || match.state == "finish" || match.state == "judge" || match.state == "results")) hz.fizzle(bt);
             // paint the slice of boss time just simulated
-            if (lv && bt > bt0) hz.paint(Mathf.Max(bt0, _paintBt), bt);
-            _paintBt = bt;
-            hz.update(dt, bt, lv);
+            using (Perf.BossHz.Auto())
+            {
+                if (lv && bt > bt0) hz.paint(Mathf.Max(bt0, _paintBt), bt);
+                _paintBt = bt;
+                hz.update(dt, bt, lv);
+            }
             _events();
             _crabVisuals(dt);
             if (lv) _pushActors();
@@ -156,7 +159,7 @@ namespace Inkwave.Boss
             if (root.gameObject.activeSelf != visible) root.gameObject.SetActive(visible);
             root.localPosition = pos; root.localRotation = Quaternion.AngleAxis(yaw * Mathf.Rad2Deg, Vector3.up);
             st.speed = Mathf.Sqrt(vel.x * vel.x + vel.z * vel.z); st.turn = turn; st.phase = phase; st.stunned = stunned; st.dead = dead;
-            st.hurt = hurt; hurt = 0;
+            st.hurt = hurt;   // (cleared once the model has seen it)
             st.aim = null;
             if (anim != 0)
             {
@@ -176,7 +179,11 @@ namespace Inkwave.Boss
                 var t = targetActor();
                 if (t != null) st.aim = new Vector3(t.pos.x, t.pos.y + 1, t.pos.z);
             }
-            model.update(dt, st);
+            // the model poses once per rendered frame (an earlier physics substep is never drawn: Character.deferPose)
+            _modelDt += dt;
+            if (Character.deferPose) return;
+            using (Perf.BossModel.Auto()) model.update(_modelDt, st);
+            _modelDt = 0; hurt = 0;
         }
 
         Vector3? _moveAim(BossMove m, float u)
@@ -470,6 +477,9 @@ namespace Inkwave.Boss
         // crablet model per live crablet
         void _crabVisuals(float dt)
         {
+            _crabDt += dt;
+            if (Character.deferPose) return;
+            dt = _crabDt; _crabDt = 0;
             _crabDrop.Clear();
             foreach (var kv in crabs)
             {

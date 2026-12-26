@@ -115,6 +115,10 @@ namespace Inkwave
             buildBoss();       // Boss Battle: boss bar, move callouts, damage numbers, title card / banners / endings
             // nested canvases: a change inside one only rebuilds that one's batches (uGUI rebuilds a whole canvas otherwise)
             foreach (var rt in new[] { mapRt, xh, dmLayer, mkLayer, cheerLayer, ddLayer, spRt, dio, timerRt, squads[0].root, squads[1].root, tankRt }) { rt.gameObject.AddComponent<Canvas>(); }
+            // (the optimisation pass, phone: UGUI.Rendering.UpdateBatches spiked to 20 ms when a banner / kill card / feed line
+            // animated inside the big HUD canvas — every layer that moves on its own gets its own canvas too)
+            foreach (var rt in new[] { feedRt, kcards, callouts, promptRt, fpsRt, statusRt, countLayer, bannerLayer, jnoteRt, bbRt, bmvRt, bnumLayer, zc[0].rt, zc[1].rt, zoRt, zcalls, over, bossOver })
+                if (rt != null && rt.GetComponent<Canvas>() == null) rt.gameObject.AddComponent<Canvas>();
             mapRt.gameObject.AddComponent<GraphicRaycaster>(); dio.gameObject.AddComponent<GraphicRaycaster>();
             if (UnityEngine.EventSystems.EventSystem.current == null)
             {

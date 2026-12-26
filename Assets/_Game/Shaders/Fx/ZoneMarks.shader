@@ -50,6 +50,10 @@ Shader "Inkwave/Fx/ZoneMarks"
                 o.w3 = p;
                 o.info = i.info;
                 o.positionCS = TransformObjectToHClip(p);
+                // an inactive zone draws only its ghost line: the inner band, the core fill and the curtain fold to a point
+                // (their fragments would all discard); a hidden zone draws nothing
+                float4 st = _ZSt[(int)(i.info.x + 0.5)];
+                if (st.w < 0.001 || (st.x < 0.001 && i.info.y > 0.1)) o.positionCS = float4(0, 0, 2, 1);
                 return o;
             }
 

@@ -200,7 +200,7 @@ namespace Inkwave
             }
             using (Perf.Actors.Auto())
                 foreach (var a in actors) a.update(dt);
-            bossMode?.update(dt);
+            if (bossMode != null) using (Perf.Boss.Auto()) bossMode.update(dt);
             // soft push between actors
             for (int i = 0; i < actors.Count; i++)
                 for (int j = i + 1; j < actors.Count; j++)
