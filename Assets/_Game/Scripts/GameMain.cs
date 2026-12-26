@@ -787,7 +787,11 @@ namespace Inkwave
                 using (Perf.Controller.Auto()) m.updateController(dt);
                 int sub = dt > 1 / 45f ? 2 : 1;   // substep physics on slow frames
                 using (Perf.Match.Auto())
-                    for (int i = 0; i < sub; i++) m.update(dt / sub);
+                {
+                    // the pose of an earlier substep is never drawn: bots' figures pose once, in the frame's last substep
+                    for (int i = 0; i < sub; i++) { Character.deferPose = i < sub - 1; m.update(dt / sub); }
+                    Character.deferPose = false;
+                }
                 if (!m.paused)
                 {
                     using (Perf.Projectiles.Auto()) G.projectiles.update(dt);
@@ -832,7 +836,7 @@ namespace Inkwave
                 G.paint.flush(dt);
             }
             using (Perf.LevelView.Auto()) levelView.update(G.paint);
-            if (m == null || !m.paused) swimWake?.update(dt, G.camPos);   // swimmers' wakes in the ink surface (main.js)
+            if ((m == null || !m.paused) && levelView.ripples) swimWake?.update(dt, G.camPos);   // swimmers' wakes in the ink surface (main.js); the low tier draws none
             using (Perf.Hud.Auto()) if (G.mode == "match" && m != null && !m.attract) hud?.update(dt, m, fps);
             using (Perf.Ambience.Auto()) updateAmbience(dt);
             ZoneMarks.update();

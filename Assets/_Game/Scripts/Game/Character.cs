@@ -325,6 +325,7 @@ namespace Inkwave
         float sqBlink, sqRoll;
         float drumAngle; bool visible = true; readonly float[] ikErr = new float[4];
         float _poseDt; readonly int _poseSlot = _poseSlots++; static int _poseSlots;   // far-tier half-rate posing
+        public static bool deferPose;   // GameMain: set during the earlier physics substeps of a frame (non-local figures pose once per frame)
         // hair springs
         readonly float[] hx, hv, tipX, tipV;
         float headRY, headRZ, earT; bool bombHeld; float bombT; bool _subPrev;
@@ -995,7 +996,9 @@ namespace Inkwave
                 // a far-tier figure (small on screen, no face / fingers / jiggle) that is not the local player poses every
                 // other frame, in step with half of the others; the skipped frame's time goes into the next pose
                 _poseDt += dt;
-                bool skip = lifeLv == 0 && !isLocal && ((Time.frameCount + _poseSlot) & 1) == 1 && _poseDt < 0.05f;
+                // deferPose: an earlier physics substep of a slow frame (GameMain: 2 match updates per frame under 45 fps) —
+                // that pose would never be drawn, so the frame's last substep poses once with the whole step
+                bool skip = !isLocal && (deferPose || (lifeLv == 0 && ((Time.frameCount + _poseSlot) & 1) == 1 && _poseDt < 0.05f));
                 if (!skip)
                 {
                     float pdt = _poseDt; _poseDt = 0; _dt = pdt;

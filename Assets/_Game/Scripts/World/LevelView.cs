@@ -12,6 +12,7 @@ namespace Inkwave.World
         readonly Vector4[] ripU = new Vector4[PaintSystem.RIP_N];
 
         public readonly Texture2D lightmap;
+        public readonly bool ripples;   // INK_RIPPLES (medium+): the ink ripples + swim wakes are drawn; off = their tables are never uploaded
 
         /** texlib: the texture library is bound (Texlib.bind) — surface patterns on, else the procedural fallback.
             lite: the low tier's cheaper surface (Level.shader LEVEL_LITE: one texlib tap, a 4-tap ink gradient) */
@@ -25,6 +26,7 @@ namespace Inkwave.World
             mat.SetTexture("_Paint", paint.texture);
             mat.SetFloat("_AtlasSize", paint.size);
             if (lightmap != null) { mat.SetTexture("_Light", lightmap); mat.SetFloat("_AO", 1); }
+            this.ripples = ripples;
             if (ripples) mat.EnableKeyword("INK_RIPPLES");
             if (texlib) mat.EnableKeyword("USE_TEXLIB");
             if (lite) mat.EnableKeyword("LEVEL_LITE");
@@ -113,6 +115,7 @@ namespace Inkwave.World
         public void update(PaintSystem paint)
         {
             Shader.SetGlobalFloat("_InkClock", paint.clock);
+            if (!ripples) return;   // (only the INK_RIPPLES variant reads the table)
             for (int i = 0; i < ripU.Length; i++) { var r = paint.rip[i]; ripU[i] = new Vector4(r.x, r.y, -r.z, r.w); }
             Shader.SetGlobalVectorArray("_Rip", ripU);
             Shader.SetGlobalVectorArray("_RipP", paint.ripP);
