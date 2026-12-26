@@ -33,7 +33,7 @@ namespace Inkwave
 
     public class Status { public float track, poison, reveal, shield; public int trackTeam = -1, revealTeam = -1; }
 
-    public class Stats { public float turf, zoneTurf; public int splats, deaths, specials; }
+    public class Stats { public float turf, zoneTurf, bossDmg; public int splats, deaths, specials, weakHits, bossKill; }
 
     public class SpecialState
     {
@@ -116,6 +116,11 @@ namespace Inkwave
             reset();
         }
 
+        // Boss Battle: the bodiless stand-in that only ever appears as an attacker (boss.js `attacker`: HULLBREAKER) — no
+        // character, no weapon; its pos follows the boss (Boss.update)
+        public readonly bool boss;
+        public Actor(int team, string name, bool boss) { this.team = team; this.name = name; isBot = true; this.boss = boss; alive = true; }
+
         public Color color => G.teamColors[team];
         public int enemyTeam => 1 - team;
 
@@ -172,7 +177,7 @@ namespace Inkwave
 
         public void addTurf(float area)
         {
-            if (area <= 0) return;
+            if (area <= 0 || boss) return;
             stats.turf += area;
             emit("turf", new Ev { actor = this, area = area });
             if (specialActive == null)
