@@ -67,7 +67,7 @@ Current status, the end-to-end list of finished tasks and everything that remain
 | M4 | All 7 stages, props, environment, textures | in progress: all 7 stages dressed from the web build, day and dusk (props, decor, murals, sea + marina water with planar reflection, sky + clouds, scenery, animation, cloth, spawn pads, bloom, wet-ink coat, lamp pools, grade + tone map); layouts baked from the JS with web-exact hashes; the stage select picks stage and time. Left: phone verdict |
 | M5 | FX + procedural audio | in progress: audio done (Task 11) — every SFX (201, incl. the kit sounds) and the 6 menu / battle / results songs baked from audio.js / music.js in Chrome, played by `AudioSystem` / `MusicPlayer` (voice caps, merge window, 3D rolloff, ducking, ambience). FX (Task 10): fx.js particle system (droplets, puffs, glows, rings, shells, beams, motes) and fxHooks.js (shot trails, muzzle flashes, hit splashes, special-ready sparkles + ring, danger rings, super-jump markers, sea spray …) in `Fx/FxSystem.cs` / `Fx/FxHooks.cs`. plus screenfx.js (`Fx/ScreenFx.cs`: charger focus ring, edge goo, lens ink, splat flood, iris reveal …) and swim wakes (`Fx/SwimWake.cs`). Left: phone listen / look |
 | M6 | Menus, HUD, map, locker | in progress: UI foundation (Task 12: fonts decoded from the WOFF2, icons + stage art baked) and the menus (Task 14: title over an attract match, main, mode, stage select, loadout, settings incl. touch + camera controls, how-to, credits, pause, results, profile + XP, Android back, pause on backgrounding). Left: full HUD + minimap (Task 13), showcase (Task 15), locker |
-| M7 | Zone Control, Boss mode | — |
+| M7 | Zone Control, Boss mode | done: Zone Control (rules, flood, variant dressing, full bot layer, HUD, floor marks + hum) and Boss Battle (HULLBREAKER: model + animation, nav, hazards, brain, every weapon hit path, bots, boss HUD, menus, results, audio + songs). Left: phone check |
 | M8 | Mobile polish, release build | — |
 
 What M1 contains:
@@ -80,7 +80,7 @@ What M1 contains:
   - `actor`, `player`, `cameraRig` (including the map diorama)
   - `nav`
   - `match` (Turf War)
-- **Partial:** `bots` covers the Turf War brain. The Zone, Boss and threat layers come later.
+- **Partial:** `bots` covered the Turf War brain then; the Zone (BotBrain.Zones.cs) and Boss (BotBrain.Boss.cs) layers have since been added.
 - **Stand-ins:**
   - `HudLite` replaces `hud.js`.
   - Specials play as Tidal Slam.

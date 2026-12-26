@@ -203,6 +203,7 @@ namespace Inkwave
             foreach (Transform c in bossOver) Destroy(c.gameObject);
             bmvOn = false; bmvRt.gameObject.SetActive(false);
             bbHitK = bbWeakK = bbPhaseK = bbGoneK = bbOpenK = bbNotchK0 = bbNotchK1 = bbPctK = bbEmbWeakK = 0; bbIntroK = 1;
+            bbShield.enabled = false; bbShield.rectTransform.localScale = Vector3.one * 0.4f;   // (BS.Lsh starts false)
             bossColors();
             setEmblem(false);
             bossPips(1);

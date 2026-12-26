@@ -183,6 +183,7 @@ namespace Inkwave
             diffLabel.text = boss ? "DIFFICULTY" : "BOT SKILL";
             lenSeg.rt.gameObject.SetActive(!boss); bossLenSeg.rt.gameObject.SetActive(boss); bossLenSeg.refresh(bossDuration());
             bossTag.gameObject.SetActive(boss); if (boss) bossTagArt.tint(G.teamColors[1], G.teamColors[0]);
+            stageBlurb.rectTransform.sizeDelta = new Vector2(boss ? 520 : 620, stageBlurb.rectTransform.sizeDelta.y);   // (clear of the boss tag)
             int i = System.Array.FindIndex(Config.MAPS, m => m.id == G.profile.lastMap);
             time = G.profile.lastTime;
             timeSeg.refresh(time);

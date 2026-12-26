@@ -73,6 +73,9 @@ namespace Inkwave.Dev
             SetupScreen.mode = "practice"; M.show("setup");
             yield return new WaitForSecondsRealtime(0.6f);
             yield return Shot("setup_practice");
+            SetupScreen.mode = "boss"; M.show("setup");
+            yield return new WaitForSecondsRealtime(0.6f);
+            yield return Shot("setup_boss");
             M.show("settings");
             var st = M.screen("settings") as SettingsScreen;
             for (int i = 0; i < 4; i++)
