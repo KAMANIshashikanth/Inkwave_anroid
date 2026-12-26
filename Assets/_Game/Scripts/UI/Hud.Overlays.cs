@@ -103,6 +103,7 @@ namespace Inkwave
                 if (e.state == "finish" || e.state == "judge") clearDamageDirs();
             }));
             bindZones();
+            bindBoss();
         }
         void OnDestroy() { foreach (var u2 in unsubs) u2(); unsubs.Clear(); }
 
@@ -124,7 +125,9 @@ namespace Inkwave
             jnoteRt.gameObject.SetActive(false);
             L_retKey = long.MinValue; L_weapon = null; L_special = -1; L_ready = false; L_sbKind = null;
             startZonesHud(m);
-            lineup(m);
+            bossSetMode(m.mode == "boss", m.boss);
+            if (bossOn) { foreach (Transform c in over) if (c.name == "lineup") Destroy(c.gameObject); bossLineup(m); }
+            else lineup(m);
         }
 
         void onSplatted(Ev e)
@@ -227,6 +230,7 @@ namespace Inkwave
         {
             string[] kinds = { "ready", "go", "one_minute", "timesup", "special", "custom" };
             string k = Array.IndexOf(kinds, kind) >= 0 ? kind : "custom";
+            if (k == "timesup" && bossTimesUp()) return;   // boss mode: SUNK! / TIME'S UP endings (Hud.Boss.cs)
             string label = !string.IsNullOrEmpty(text) ? text : k == "ready" ? "READY?" : k == "go" ? "GO!" : k == "one_minute" ? "1 minute left!" : k == "timesup" ? "TIME'S UP!" : k == "special" ? "SPECIAL!" : "";
             if (k == "timesup" && zonesKO >= 0 && fxTime - zonesKO < 4 && string.IsNullOrEmpty(text)) label = "KNOCKOUT!";
             string group = k == "one_minute" ? "side" : k == "special" ? "low" : "center";
@@ -240,7 +244,7 @@ namespace Inkwave
                 var tx = txt(rt, label, 13 * u, Color.white, TextAnchor.MiddleCenter, true, 4); tx.rectTransform.place(0.5f, 0.5f, 0.5f, 0.5f, Vector2.zero, new Vector2(60 * u, 16 * u));
                 tx.rectTransform.localRotation = Quaternion.Euler(0, 0, 6);
                 dur = 1.25f;
-                tween(dur, q => { rt.localScale = Vector3.one * goScale(q); setAlpha(rt, goAlpha(q)); sp.rectTransform.localRotation = Quaternion.Euler(0, 0, q < 0.18f ? Mathf.Lerp(40, 0, q / 0.18f) : Mathf.Lerp(0, -8, (q - 0.18f) / 0.82f)); }, () => { if (rt) Destroy(rt.gameObject); });
+                tween(dur, q => { if (rt == null) return; rt.localScale = Vector3.one * goScale(q); setAlpha(rt, goAlpha(q)); sp.rectTransform.localRotation = Quaternion.Euler(0, 0, q < 0.18f ? Mathf.Lerp(40, 0, q / 0.18f) : Mathf.Lerp(0, -8, (q - 0.18f) / 0.82f)); }, () => { if (rt) Destroy(rt.gameObject); });
             }
             else if (k == "timesup")
             {
@@ -249,7 +253,7 @@ namespace Inkwave
                 var tx = txt(rt, label, 9 * u, Color.white, TextAnchor.MiddleCenter, true, 4); tx.rectTransform.place(0.5f, 0.5f, 0.5f, 0.5f, Vector2.zero, new Vector2(60 * u, 12 * u));
                 tx.rectTransform.localRotation = Quaternion.Euler(0, 0, 4);
                 dur = 2.3f;
-                tween(dur, q => { rt.localScale = Vector3.one * goScale(q); setAlpha(rt, goAlpha(q)); }, () => { if (rt) Destroy(rt.gameObject); });
+                tween(dur, q => { if (rt == null) return; rt.localScale = Vector3.one * goScale(q); setAlpha(rt, goAlpha(q)); }, () => { if (rt) Destroy(rt.gameObject); });
             }
             else if (k == "one_minute")
             {
@@ -262,6 +266,7 @@ namespace Inkwave
                 dur = 2.8f;
                 tween(dur, q =>
                 {
+                    if (rt == null) return;
                     float x = q < 0.18f ? Mathf.LerpUnclamped(0.6f * W, 0, easeOutBack(q / 0.18f)) : q < 0.82f ? 0 : Mathf.Lerp(0, -0.6f * W, (q - 0.82f) / 0.18f);
                     float r = q < 0.18f ? Mathf.Lerp(-6, 2, q / 0.18f) : 2;
                     rt.anchoredPosition = new Vector2(x, 0); rt.localRotation = Quaternion.Euler(0, 0, r);
@@ -284,6 +289,7 @@ namespace Inkwave
                 dur = k == "special" ? 1.15f : 2f;
                 tween(dur, q =>
                 {
+                    if (rt == null) return;
                     float s = q < 0.15f ? Mathf.Lerp(0.3f, 1.15f, q / 0.15f) : q < 0.25f ? Mathf.Lerp(1.15f, 1, (q - 0.15f) / 0.1f) : 1;
                     float y = q < 0.15f ? Mathf.Lerp(-30, 0, q / 0.15f) : q < 0.75f ? 0 : Mathf.Lerp(0, 30, (q - 0.75f) / 0.25f);
                     rt.localScale = Vector3.one * s; rt.anchoredPosition = new Vector2(0, y);
@@ -305,6 +311,7 @@ namespace Inkwave
                 dur = 1.5f;
                 tween(dur, q =>
                 {
+                    if (rt == null) return;
                     float T = q * dur;
                     for (int i = 0; i < letters.Count; i++)
                     {
@@ -695,6 +702,7 @@ namespace Inkwave
             else if (a != null && m.state == "playing" && a.alive)
                 foreach (var o in m.actors)
                     if (o != a && o.team == a.team && o.specialActive != null && o.specialActive.id == "booyah" && o.specialActive.data is Booyah.State bs && !bs.thrown) { prompt = touch ? "A teammate is charging a Cheer Orb — tap YEAH to cheer it on!" : "A teammate is charging a Cheer Orb — press [C] to cheer it on!"; break; }
+            if (bossOn) prompt = bossPrompt(prompt);
             if (prompt == L_prompt) { if (jnoteT > 0 && (jnoteT -= dt) <= 0) jnoteRt.gameObject.SetActive(false); updFeed(dt); updCards(dt); return; }
             L_prompt = prompt;
             if (prompt == null) promptRt.gameObject.SetActive(false);

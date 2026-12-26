@@ -11,7 +11,7 @@
 //   arrows    this module's own projectiles (not G.projectiles.list): fast with a light arc, the same flight model
 //             Projectiles uses (straight phase → gravity) so its ballistic solver lands them on the crosshair; past
 //             their reach they nose down into the ground. Drawn as meshes + additive streaks and glows.
-// Not ported: the online ghosts, the Boss Battle hits (M7).
+// Not ported: the online ghosts.
 using System.Collections.Generic;
 using Inkwave.World;
 using UnityEngine;
@@ -158,7 +158,7 @@ namespace Inkwave
                 G.projectiles.applyHit(owner, e, dmg, W.id);
             }
             G.subs.damageArea(c, p.br, p.be, p.team);
-            // (Boss Battle splash — M7)
+            G.boss?.splash(owner, c, p.br, p.bd, p.be, W.id);   // Boss Battle
             bool loud = owner.isLocal || near(c, 34);
             if (loud)
             {
@@ -217,7 +217,18 @@ namespace Inkwave
                     }
                 }
             }
-            // (Boss Battle: HULLBREAKER's hit spheres / its crablets take the direct hit — M7)
+            // Boss Battle: HULLBREAKER's hit spheres / its crablets take the direct hit (a lodging arrow sticks there and bursts)
+            if (!p.noHit && G.boss != null)
+            {
+                var bh = G.boss.segHit(p.prev, p.pos, ARROW_R);
+                if (bh != null)
+                {
+                    var at = bh.point;
+                    G.boss.hit(p.owner, p.dmg, bh.target, W.id, at);
+                    if (p.lodge) lodge(p, at, -p.dir, p.dir); else kill(i);
+                    return;
+                }
+            }
             // enemy devices / canopies (and special objects) catch arrows; lodging ones stick in them
             if (!p.noHit && (G.subs.blockShot(p.prev, p.pos, p.team, p.dmg) || (G.specials?.shotHit(p.prev, p.pos, p.team, p.dmg, p.owner) ?? false)))
             {

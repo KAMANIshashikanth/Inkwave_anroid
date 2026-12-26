@@ -34,6 +34,10 @@ namespace Inkwave.Boss
         int crabSeq = 1;
         bool _spawned;
         public string force;   // audits: force the next move (-smoketest-bossmove)
+        // audits (smoke summary): plans chosen / dropped (could not line up) by move, metres walked, target distances
+        public static readonly SortedDictionary<string, int> STATS = new SortedDictionary<string, int>();
+        public static float walked, tdSum; public static int tdN;
+        static void stat(string k) { STATS.TryGetValue(k, out int n); STATS[k] = n + 1; }
         readonly List<int> _keys = new List<int>();
         static readonly FxOpts BURST_SPAWN = new FxOpts { count = 8, speed = 3.5f, size = 0.1f };
 
@@ -103,7 +107,7 @@ namespace Inkwave.Boss
             var t = b.targetActor();
             if (cool <= 0 && t != null)
             {
-                if (plan == null) { plan = _choose(t); if (plan != null) plan.t = 0; }
+                if (plan == null) { plan = _choose(t); if (plan != null) { plan.t = 0; stat("plan " + plan.id); tdSum += hyp(t.pos.x - b.pos.x, t.pos.z - b.pos.z); tdN++; } }
                 var P = plan;
                 if (P != null)
                 {
@@ -113,7 +117,7 @@ namespace Inkwave.Boss
                     float want = P.faceFn != null ? P.faceFn() : P.face.Value;
                     float dy = angleDiff(b.yaw, want);
                     if (Mathf.Abs(dy) < 0.16f || (P.id != "charge" && P.t > 1.2f && Mathf.Abs(dy) < 0.6f)) { _start(P, t); return; }   // (a slam / sweep reads fine a little off-axis)
-                    if (!_turn(want, dt) || P.t > 2.4f) { plan = null; cool = 0.3f; last = P.id; }   // can't line up here: rethink
+                    if (!_turn(want, dt) || P.t > 2.4f) { stat("drop " + P.id + (P.t > 2.4f ? " slow" : " blocked")); plan = null; cool = 0.3f; last = P.id; }   // can't line up here: rethink
                     speed = 0;
                     return;
                 }
@@ -160,7 +164,7 @@ namespace Inkwave.Boss
             if (speed > 0.01f)
             {
                 float nx = b.pos.x + Mathf.Sin(b.yaw) * speed * dt, nz = b.pos.z + Mathf.Cos(b.yaw) * speed * dt;
-                if (nav.poseOk(nx, nz, b.yaw)) { b.pos.x = nx; b.pos.z = nz; stuckT = 0; }
+                if (nav.poseOk(nx, nz, b.yaw)) { b.pos.x = nx; b.pos.z = nz; stuckT = 0; walked += speed * dt; }
                 else { speed = 0; stuckT += dt; if (stuckT > 0.8f) { stuckT = 0; goalT = 0; path = null; } }
             }
         }
@@ -387,14 +391,14 @@ namespace Inkwave.Boss
                 float side = (i - (n - 1) / 2f) * 1.1f, x0 = b.pos.x + bx * 3.6f + bz * side, z0 = b.pos.z + bz * 3.6f - bx * side;
                 float x = x0, z = z0, g = G.level.groundHeight(x, z, b.pos.y + 1.5f);
                 if (!(g > PLAYER.waterY) || b.nav.inPad(x, z, 0.8f)) { x = b.pos.x + bz * side; z = b.pos.z - bx * side; g = b.pos.y; }
-                var c = new Crab { id = crabSeq++, x = x, y = g, z = z, yaw = b.yaw + Mathf.PI + side * 0.4f, hp = HZ.crabHp, age = 0, tgt = -1, speed = 0, dead = false, retgt = 0 };
+                var c = new BossCrab { id = crabSeq++, x = x, y = g, z = z, yaw = b.yaw + Mathf.PI + side * 0.4f, hp = HZ.crabHp, age = 0, tgt = -1, speed = 0, dead = false, retgt = 0 };
                 b.crabs[c.id] = c;
                 G.fx?.burst(new Vector3(x, g + 0.4f, z), Vector3.up, G.teamColors[1], BURST_SPAWN);
             }
         }
 
         static readonly float[] CRAB_O = { 0, 0.5f, -0.5f, 1.0f, -1.0f, 1.6f, -1.6f };
-        readonly List<Crab> _crabList = new List<Crab>();
+        readonly List<BossCrab> _crabList = new List<BossCrab>();
         void _crabs(float dt)
         {
             var nav = b.nav; var L = G.level; float sp = b.phase < HZ.crabSpeed.Length && HZ.crabSpeed[b.phase] > 0 ? HZ.crabSpeed[b.phase] : HZ.crabSpeed[2];

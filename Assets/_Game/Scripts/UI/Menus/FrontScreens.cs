@@ -1,6 +1,6 @@
 // menus.js _scr_title, _scr_main and _scr_mode (Task 14): the title over the attract orbit ("tap to start"), the main
 // menu (play / loadout / settings / how-to / credits, the profile card and the current loadout) and the battle-mode
-// pick (Turf War, Zone Control and — once its mode is in — Boss Battle; online is never ported).
+// pick (Turf War, Zone Control and Boss Battle; online is never ported).
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -217,7 +217,7 @@ namespace Inkwave
                 var hero = UiKit.node("hero", art).place(0.5f, 0, 0.5f, 0, new Vector2(0, 16), new Vector2(w * 0.8f, w * 0.3f));
                 if (m.boss)
                 {
-                    var bs = UiKit.image(hero, "boss", Color.white, UiIcons.load("Icons/boss_silhouette")); bs.preserveAspect = true; bs.rectTransform.fill(-20, -10, -20, -30);
+                    var bs = UiIcons.art(hero, "boss_silhouette", G.teamColors[1], G.teamColors[0]); bs.rt.fill(-20, -10, -20, -30);
                 }
                 else
                 {
@@ -304,12 +304,12 @@ namespace Inkwave
         }
     }
 
-    // whether Boss Battle is offered on the mode screen (set up by the Boss mode: Boss/BossMode.cs)
+    // Boss Battle on the mode screen (menus.js MODES boss card)
     public static class BossOffer
     {
-        public static bool available;
-        public static string blurb = "Everyone's one squad against a giant crab in a rusted container. Sink it before time runs out!";
+        public static bool available = true;
+        public static string blurb = "Everyone's one squad against HULLBREAKER, a giant crab in a rusted container. Sink it before time runs out!";
         public static System.Func<(string, string)[]> chipsFn;
-        public static (string, string)[] chips() => chipsFn != null ? chipsFn() : new[] { ("users", "SQUAD OF 8"), ("clock", "4 MIN"), ("boss", "1 BOSS") };
+        public static (string, string)[] chips() => chipsFn != null ? chipsFn() : new[] { ("users", "SQUAD OF 8"), ("clock", $"{Mathf.RoundToInt((G.settings != null ? G.settings.bossLength : 240) / 60)} MIN"), ("boss", "1 BOSS") };
     }
 }

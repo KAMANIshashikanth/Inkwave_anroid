@@ -15,7 +15,7 @@
 //
 // Kinds register in IMPL (init()). A special whose kind is not registered yet plays as Tidal Slam (resolve(id), one
 // warning per id). Not ported: the online ghosts (offline only), the minimap layer (drawMap — with the full minimap),
-// the HUD prompt text (with the full HUD), the Boss Battle splash (M7). Later kinds bring their own world objects,
+// the HUD prompt text (with the full HUD). Later kinds bring their own world objects,
 // Return markers and the cheers.
 using System.Collections.Generic;
 using Inkwave.World;
@@ -420,6 +420,7 @@ namespace Inkwave
                 G.projectiles.applyHit(owner, e, lerp(dmgMax, dmgMin, k * k), weaponId);
             }
             G.subs?.damageArea(c, radius, 60, team);   // enemy devices, and special objects through SubSystem → areaHit
+            G.boss?.splash(owner, c, radius, dmgMax, dmgMin, weaponId);   // Boss Battle
         }
         // continuous damage (tornado, sound beam): no per-frame hit events, only the splat
         public static void tickDamage(Actor owner, Actor e, float dmg, string weaponId)

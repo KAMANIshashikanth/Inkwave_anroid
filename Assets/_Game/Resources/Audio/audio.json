@@ -4050,6 +4050,36 @@
    "barDur": 2.857142857142857,
    "intro": "results_lose_intro",
    "loop": "results_lose_loop"
+  },
+  {
+   "id": "boss",
+   "name": "Hull Alarm",
+   "bpm": 140,
+   "bars": 34,
+   "loopFrom": 2,
+   "barDur": 1.7142857142857142,
+   "intro": "boss_intro",
+   "loop": "boss_loop"
+  },
+  {
+   "id": "boss_2",
+   "name": "Brood Tide",
+   "bpm": 140,
+   "bars": 17,
+   "loopFrom": 1,
+   "barDur": 1.7142857142857142,
+   "intro": "boss_2_intro",
+   "loop": "boss_2_loop"
+  },
+  {
+   "id": "boss_3",
+   "name": "Shell Shock",
+   "bpm": 140,
+   "bars": 17,
+   "loopFrom": 1,
+   "barDur": 1.7142857142857142,
+   "intro": "boss_3_intro",
+   "loop": "boss_3_loop"
   }
  ]
 }

@@ -31,6 +31,49 @@ namespace Inkwave
 
         static string fmtInt(float v) => ((long)v).ToString("#,0");
 
+        // boss mode (co-op: one squad, no team split — the MVP is given win or lose)
+        public static readonly Dictionary<string, Def> BOSS_AWARDS = new Dictionary<string, Def>
+        {
+            ["mvp"] = new Def { id = "mvp", label = "MVP", metal = "gold", icon = "star", desc = "Best all-round score against HULLBREAKER" },
+            ["heavy"] = new Def { id = "heavy", label = "HEAVY HITTER", metal = "gold", icon = "pow", desc = "Dealt the most damage to the boss" },
+            ["crit"] = new Def { id = "crit", label = "SHELL CRACKER", metal = "silver", icon = "crit", desc = "Most weak-point hits" },
+            ["brood"] = new Def { id = "brood", label = "BROOD BUSTER", metal = "silver", icon = "splat", desc = "Popped the most crablets" },
+            ["unsinkable"] = new Def { id = "unsinkable", label = "UNSINKABLE", metal = "bronze", icon = "anchor", desc = "Never got splatted" },
+            ["survivor"] = new Def { id = "survivor", label = "SURVIVOR", metal = "bronze", icon = "buoy", desc = "Splatted the fewest times" },
+            ["cleaner"] = new Def { id = "cleaner", label = "CLEANUP CREW", metal = "bronze", icon = "roller", desc = "Painted over the most boss ink" },
+        };
+        static readonly string[] BOSS_ORDER = { "mvp", "heavy", "crit", "brood", "unsinkable", "survivor", "cleaner" };
+        /** menu-art.js computeBossAwards: Boss Battle awards from the final stats (damage, weak hits, crablets, survival) */
+        public static List<Award>[] computeBoss(IList<MatchSummary.PlayerLine> players)
+        {
+            int n = players.Count;
+            var by = new List<Award>[n];
+            for (int i = 0; i < n; i++) by[i] = new List<Award>();
+            void give(int i, string id, string value) { if (!by[i].Any(a => a.def.id == id)) by[i].Add(new Award { def = BOSS_AWARDS[id], value = value }); }
+            float dmg(int i) => Mathf.Max(0, players[i].damage); int weak(int i) => Mathf.Max(0, players[i].weakHits);
+            int splats(int i) => Mathf.Max(0, players[i].splats); int deaths(int i) => Mathf.Max(0, players[i].deaths); float turf(int i) => Mathf.Max(0, players[i].turf);
+            var P = Enumerable.Range(0, n).ToList();
+            if (n == 0) return by;
+            float md = P.Max(dmg), mt = P.Max(turf); int mw = P.Max(weak), ms = P.Max(splats), mD = Mathf.Max(1, P.Max(deaths));
+            if (md > 0) foreach (var i in P.Where(i => dmg(i) == md)) give(i, "heavy", $"{fmtInt(dmg(i))} damage");
+            if (mw >= 3) foreach (var i in P.Where(i => weak(i) == mw)) give(i, "crit", $"{mw} weak-point hits");
+            if (ms >= 2) foreach (var i in P.Where(i => splats(i) == ms)) give(i, "brood", $"{ms} crablets");
+            if (mt > 0) foreach (var i in P.Where(i => turf(i) == mt)) give(i, "cleaner", $"{fmtInt(turf(i))}p inked");
+            var active = P.Where(i => dmg(i) > 0 || turf(i) >= 30).ToList();
+            var zero = active.Where(i => deaths(i) == 0).ToList();
+            if (zero.Count > 0 && zero.Count <= 3) foreach (var i in zero) give(i, "unsinkable", "Never splatted");
+            else if (zero.Count == 0 && active.Count > 0)
+            {
+                int m = active.Min(deaths); var s = active.Where(i => deaths(i) == m).ToList();
+                if (s.Count == 1) give(s[0], "survivor", $"Splatted {m}×");
+            }
+            float score(int i) => dmg(i) / Mathf.Max(1, md) + 0.35f * (weak(i) / (float)Mathf.Max(1, mw)) + 0.2f * (splats(i) / (float)Mathf.Max(1, ms)) + 0.15f * (turf(i) / Mathf.Max(1, mt)) - 0.25f * (deaths(i) / (float)mD);
+            var cand = P.Where(i => dmg(i) > 0 || turf(i) > 0).ToList();
+            if (cand.Count > 0) { int b = cand[0]; foreach (var i in cand) if (score(i) > score(b) + 1e-9f) b = i; give(b, "mvp", "Top all-round score"); }
+            foreach (var list in by) list.Sort((x, y) => System.Array.IndexOf(BOSS_ORDER, x.def.id).CompareTo(System.Array.IndexOf(BOSS_ORDER, y.def.id)));
+            return by;
+        }
+
         /** players: the results lines; win: did the local team win; percents: final coverage (0..1 or 0..100) */
         public static (List<Award>[] byPlayer, List<Tag> match) compute(IList<MatchSummary.PlayerLine> players, bool win, Vector2 percents)
         {

@@ -109,7 +109,7 @@ namespace Inkwave
             float spread = w.kind == "roller" ? 28 : w.kind == "brush" ? 22 : Mathf.Min(90, Mathf.Tan(coneDeg * Mathf.Deg2Rad) / Mathf.Tan(vHalf) * (H / 2));
             float kk = L_kind == "blaster" ? 0 : kick * kick * (L_kind == "splatling" ? 4 : 7);
             float sp = Mathf.Clamp(spread + bloom * (L_kind == "blaster" ? 5 : 2.5f) + kk, 0, 90);
-            bool tgt = c != null && c.onTarget != null;
+            bool tgt = c != null && (c.onTarget != null || c.onBoss);
             bool far = c != null && !c.inRange && !tgt;
             float charge = Mathf.Clamp01(a.weaponRunner.charge);
             var wr = a.weaponRunner;

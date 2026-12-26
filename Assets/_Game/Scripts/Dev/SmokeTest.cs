@@ -56,6 +56,7 @@ namespace Inkwave.Dev
             GameMain.startSpecial = Arg("-smoketest-special");
             if (Arg("-smoketest-time") == "dusk") GameMain.stageTime = "dusk";
             if (Arg("-smoketest-mode") == "zones") GameMain.stageMode = "zones";   // Zone Control (the stage's zones variant)
+            if (Arg("-smoketest-mode") == "boss") GameMain.autopilotMode = "boss"; // Boss Battle (on the turf variant)
             if (Arg("-smoketest-map") is string map) GameMain.startMap = map;
             if (Arg("-smoketest-bloom") == "off") GameMain.noBloom = true;
             if (Arg("-smoketest-fx") == "off") GameMain.noFx = true;
@@ -122,12 +123,20 @@ namespace Inkwave.Dev
             void count(string k) { subN.TryGetValue(k, out int n); subN[k] = n + 1; }
             foreach (var ev in new[] { "sub:use", "sub:land", "sub:cloud", "sub:arm", "sub:destroyed", "actor:tracked", "actor:poisoned", "sub:cantuse", "zones:control", "zones:zone", "zones:active", "zones:penalty", "zones:overtime" })
                 Inkwave.Ctx.on(ev, e => { count(ev + " " + (e.kind ?? "-")); if (e.actor == (object)G.local && ev == "sub:use") count("local " + e.kind); });
+            // Boss Battle: every move started, by id; hits on it (local / weak), crablets, phases
+            Inkwave.Ctx.on("boss:move", e => { if (e.phase == "tele") count("boss move " + e.id); });
+            Inkwave.Ctx.on("boss:hit", e => { count(e.crab ? "boss hit crablet" : e.weak ? "boss hit weak" : "boss hit body"); });
+            Inkwave.Ctx.on("boss:crablet", e => count("boss crablet " + e.phase + (e.killed ? " killed" : "")));
+            Inkwave.Ctx.on("boss:phase", e => Log($"boss: phase {e.n} t={m.duration - m.time:0.0}"));
+            Inkwave.Ctx.on("boss:defeat", e => Log($"boss: DEFEATED by {(e.actor as Actor)?.name ?? "-"} t={m.duration - m.time:0.0}"));
             // a few frames of the local player's own shots in flight (projectile / beam visuals)
             float lastFireShot = -99, firedAt = -1;
             Inkwave.Ctx.on("weapon:fire", e => { if (e.actor == (object)G.local && firedAt < 0 && Time.unscaledTime - lastFireShot > 6) firedAt = Time.unscaledTime; });
             // …and of your own subs at work (0.5 s and 1.4 s after each use, the first four uses)
             var subShots = new System.Collections.Generic.List<(float at, string name)>(); int su = 0;
             Inkwave.Ctx.on("sub:use", e => { if (e.actor == (object)G.local && su < 4) { su++; subShots.Add((Time.unscaledTime + 0.5f / Time.timeScale, $"sub_{su}a_{e.kind}")); subShots.Add((Time.unscaledTime + 1.4f / Time.timeScale, $"sub_{su}b_{e.kind}")); } });
+            bool bossShots = m.boss != null; float bossShotAt = -99; int bsn = 0;
+            Inkwave.Ctx.on("boss:move", e => { if (bossShots && e.phase == "act" && bsn < 8 && Time.unscaledTime - bossShotAt > 4) { bossShotAt = Time.unscaledTime; bsn++; subShots.Add((Time.unscaledTime + 0.3f / Time.timeScale, $"boss_{bsn}_{e.id}")); } });
             // specials: every start / end by id (the local player's own counted apart), and your own at work (0.3 s and
             // 1.5 s after each start, the first two)
             foreach (var ev in new[] { "special:start", "special:end", "special:shield", "special:sonar", "special:launch", "special:strike", "special:wail" })
@@ -180,7 +189,25 @@ namespace Inkwave.Dev
             var cov = m.result.coverage;
             Log($"result: alpha {cov.x * 100:0.0}% bravo {cov.y * 100:0.0}% winner {(m.result.winner == 0 ? "alpha" : "bravo")}");
             if (m.zones != null) { var Z = m.zones; Log($"zones: counts {Mathf.CeilToInt(Z.count[0])} / {Mathf.CeilToInt(Z.count[1])} penalty {Z.penalty[0]:0} / {Z.penalty[1]:0} winner {Z.winner} reason {Z.reason} overtime {Z.overtime} penalties {Z.log.Count} zones {Z.zones.Count} cells {string.Join(",", Z.zones.ConvertAll(z => z.cells.Length))}{(Z.placeholder ? " PLACEHOLDER" : "")}"); }
-            foreach (var a in m.actors) Log($"  {a.name,-10} team {a.team} {a.weaponId,-8} {a.subId,-9} {a.specialId,-12} turf {a.stats.turf,6:0} splats {a.stats.splats} deaths {a.stats.deaths} specials {a.stats.specials}");
+            if (m.boss != null) { foreach (var kv in Inkwave.Boss.BossBrain.STATS) Log($"boss brain: {kv.Key} x{kv.Value}"); Log($"boss brain: walked {Inkwave.Boss.BossBrain.walked:0.0} m, mean target dist {Inkwave.Boss.BossBrain.tdSum / Mathf.Max(1, Inkwave.Boss.BossBrain.tdN):0.0} m"); }
+            if (m.boss != null)
+            {
+                // the boss nav as a picture (kind: floor grey · wall dark · drop blue · pad green; plan cells tinted; home red)
+                var nv = m.boss.nav; var tex = new Texture2D(nv.nx, nv.nz, TextureFormat.RGBA32, false);
+                for (int i = 0; i < nv.nx * nv.nz; i++)
+                {
+                    int kd = nv.kind[i]; Color c = kd == 0 ? new Color(0.6f, 0.6f, 0.6f) : kd == 1 ? new Color(0.15f, 0.12f, 0.2f) : kd == 2 ? new Color(0.2f, 0.4f, 0.8f) : new Color(0.3f, 0.8f, 0.3f);
+                    if (nv.plan[i] != 0) c = Color.Lerp(c, new Color(1, 0.8f, 0.2f), 0.5f);
+                    tex.SetPixel(i % nv.nx, i / nv.nx, c);
+                }
+                int hc = nv.cell(m.boss.home.x, m.boss.home.z); if (hc >= 0) for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) tex.SetPixel(hc % nv.nx + dx, hc / nv.nx + dy, Color.red);
+                File.WriteAllBytes(Path.Combine(outDir, "boss_nav.png"), tex.EncodeToPNG());
+                int okN = 0; for (int k2 = 0; k2 < 36; k2++) if (nv.turnOk(m.boss.home.x, m.boss.home.z, k2 * Mathf.PI / 18)) okN++;
+                float hy = m.boss.yaw; var hb = m.boss.pos;
+                Log($"boss nav: floorY {nv.floorY:0.00} home Dw {nv.wallClear(m.boss.home.x, m.boss.home.z):0.0} Dv {nv.floorClear(m.boss.home.x, m.boss.home.z):0.0} turnOk {okN}/36 at home; now pos {hb.x:0.0},{hb.z:0.0} yaw {hy:0.00} claw Dw {nv.wallClear(hb.x + Mathf.Sin(hy) * 2.3f, hb.z + Mathf.Cos(hy) * 2.3f):0.0} rear Dw {nv.wallClear(hb.x - Mathf.Sin(hy) * 1.8f, hb.z - Mathf.Cos(hy) * 1.8f):0.0} Dv {nv.floorClear(hb.x, hb.z):0.0}");
+            }
+            if (m.boss != null) { var b = m.boss; Log($"boss: {(b.dead ? "defeated" : "survived")} hp {b.hp:0}/{b.maxHp:0} phase {b.phase} time {m.result.boss?.time:0.0} nav {b.nav.nx}x{b.nav.nz} plan {b.nav.planIds.Count} home {b.home.x:0.0},{b.home.z:0.0}"); }
+            foreach (var a in m.actors) Log($"  {a.name,-10} team {a.team} {a.weaponId,-8} {a.subId,-9} {a.specialId,-12} turf {a.stats.turf,6:0} splats {a.stats.splats} deaths {a.stats.deaths} specials {a.stats.specials}{(m.boss != null ? $" bossDmg {a.stats.bossDmg:0} weak {a.stats.weakHits}" : "")}");
             { var B = Brolly.STATS; if (B.blasts > 0) Log($"brolly: blasts {B.blasts} opens {B.opens} blocked {B.blocked} ({B.blockedDmg:0} dmg) launches {B.launches} breaks {B.breaks} guarded {B.guarded}"); }
             foreach (var kv in subN) Log($"{(kv.Key.StartsWith("special") || kv.Key.StartsWith("local special") ? "specials" : "subs")}: {kv.Key} x{kv.Value}");
             { if (BotBrain.THREAT_STATS.noticed > 0) Log($"threats: noticed {BotBrain.THREAT_STATS.noticed} shoot {BotBrain.THREAT_STATS.shoot} evade {BotBrain.THREAT_STATS.evade} swim {BotBrain.THREAT_STATS.swim} sidestep {BotBrain.THREAT_STATS.sidestep} gone {BotBrain.THREAT_STATS.gone}"); }

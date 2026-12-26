@@ -169,7 +169,7 @@ async function bakeSfx(A, manifest) {
 }
 
 async function bakeMusic(A, M, manifest) {
-  const ids = Object.keys(M.SONGS).filter((id) => !/^boss/.test(id) && (!ONLY || ONLY.has(id)));
+  const ids = Object.keys(M.SONGS).filter((id) => !ONLY || ONLY.has(id));
   console.log(`songs: ${Object.keys(M.SONGS).join(', ')} → baking ${ids.join(', ')}`);
   let fails = 0;
   // songs render in parallel (each OfflineAudioContext renders on its own thread; one song alone runs ~4x slower than

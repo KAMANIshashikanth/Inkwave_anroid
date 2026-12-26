@@ -8,7 +8,8 @@ namespace Inkwave
 {
     public class SetupScreen : MenuScreen
     {
-        public static string mode = "turf";   // "turf" | "practice" | "zones" (set by the mode screen)
+        public static string mode = "turf";   // "turf" | "practice" | "zones" | "boss" (set by the mode screen)
+        static readonly float[] BOSS_DURATIONS = { 180, 240, 300 };
         public override string scrim => "dim";
         public override string parent => "mode";
         int mapIdx;
@@ -17,8 +18,8 @@ namespace Inkwave
         AspectRatioFitter previewFit;
         Text stageNo, stageName, stageBlurb, wName, startSub, headerTitle, headerSub;
         UiIcons.TwoTone wIcon;
-        UiKit.SegCtl timeSeg, diffSeg, lenSeg;
-        RectTransform optsPanel;
+        UiKit.SegCtl timeSeg, diffSeg, lenSeg, bossLenSeg;
+        RectTransform optsPanel, bossTag; Text diffLabel; UiIcons.Art bossTagArt;
         readonly System.Collections.Generic.List<(Image edge, Image num, Text numT, Image timeIc)> rows = new System.Collections.Generic.List<(Image, Image, Text, Image)>();
 
         public override void build()
@@ -64,7 +65,7 @@ namespace Inkwave
             var op = UiKit.panel(root, "opts", UiTheme.PANEL, 16);
             optsPanel = (RectTransform)op.transform.parent;
             optsPanel.place(0, 0, 0, 0, new Vector2(40, 30), new Vector2(320, 166));
-            var dl = UiKit.text(op.transform, "BOT SKILL", UiTheme.FS_S, Color.white, TextAnchor.MiddleLeft, UiTheme.display);
+            var dl = diffLabel = UiKit.text(op.transform, "BOT SKILL", UiTheme.FS_S, Color.white, TextAnchor.MiddleLeft, UiTheme.display);
             dl.rectTransform.place(0, 1, 0, 0.5f, new Vector2(16, -20), new Vector2(200, 20));
             var diffs = new (object, string)[Config.DIFFICULTY_LIST.Length];
             for (int i = 0; i < diffs.Length; i++) diffs[i] = (Config.DIFFICULTY_LIST[i].id, Config.DIFFICULTY_LIST[i].name.ToUpperInvariant());
@@ -76,6 +77,10 @@ namespace Inkwave
             for (int i = 0; i < lens.Length; i++) lens[i] = (MATCH.durations[i], durLabel(MATCH.durations[i]));
             lenSeg = UiKit.seg(op.transform, lens, nearestDuration(G.settings.matchLength), v => { G.settings.matchLength = (float)v; G.settings.save(); }, 144, 40);
             lenSeg.rt.place(0, 1, 0, 0.5f, new Vector2(12, -134), new Vector2(296, 40));
+            var blens = new (object, string)[BOSS_DURATIONS.Length];
+            for (int i = 0; i < blens.Length; i++) blens[i] = (BOSS_DURATIONS[i], durLabel(BOSS_DURATIONS[i]));
+            bossLenSeg = UiKit.seg(op.transform, blens, bossDuration(), v => { G.settings.bossLength = (float)v; G.settings.save(); refresh(); }, 96, 40);
+            bossLenSeg.rt.place(0, 1, 0, 0.5f, new Vector2(12, -134), new Vector2(296, 40));
 
             // ---- preview
             var pv = UiKit.panel(root, "preview", UiTheme.K, 22, true, 4);
@@ -103,6 +108,14 @@ namespace Inkwave
             tl.rectTransform.place(0, 1, 0, 0.5f, new Vector2(12, -15), new Vector2(200, 18));
             timeSeg = UiKit.seg(tp.transform, new (object, string)[] { ("day", "DAY"), ("dusk", "DUSK") }, "day", v => { time = (string)v; refresh(); }, 106, 42);
             timeSeg.rt.place(0, 1, 0, 0.5f, new Vector2(10, -52), new Vector2(220, 42));
+            // Boss Battle: who you are up against, on the preview (menus.js iw-ss__bosstag)
+            bossTag = UiKit.node("bosstag", pv.transform); bossTag.place(1, 0, 1, 0, new Vector2(-18, 18), new Vector2(250, 76));
+            var btBg = UiKit.roundImage(bossTag, "bg", UiTheme.K, 16); btBg.rectTransform.fill(); btBg.gameObject.AddComponent<Outline>().effectColor = Color.white;
+            var btArt = UiKit.node("emb", bossTag); btArt.place(0, 0.5f, 0, 0.5f, new Vector2(4, 4), new Vector2(84, 84));
+            bossTagArt = UiIcons.art(btArt, "boss_emblem", UiTheme.B, UiTheme.A); bossTagArt.rt.fill();
+            var btS = UiKit.text(bossTag, "BOSS", UiTheme.FS_XS, UiTheme.MUTED, TextAnchor.MiddleLeft, UiTheme.display); btS.rectTransform.place(0, 0.5f, 0, 0.5f, new Vector2(94, 14), new Vector2(150, 20));
+            var btN = UiKit.title(bossTag, "HULLBREAKER", 24, Color.white, TextAnchor.MiddleLeft, 2f); btN.rectTransform.place(0, 0.5f, 0, 0.5f, new Vector2(94, -10), new Vector2(160, 32));
+            bossTag.localRotation = Quaternion.Euler(0, 0, 2);
 
             // ---- weapon + start
             var wc = UiKit.panel(root, "weapon", UiTheme.PANEL, 16);
@@ -125,6 +138,7 @@ namespace Inkwave
         }
 
         static string durLabel(float s) => s < 120 ? $"{s:0} SEC" : $"{Mathf.RoundToInt(s / 60)} MIN";
+        static float bossDuration() { float b = G.settings != null ? G.settings.bossLength : 240; foreach (var d in BOSS_DURATIONS) if (Mathf.Abs(d - b) < 1) return d; return 240; }
         static float nearestDuration(float v)
         {
             float best = MATCH.durations[0];
@@ -154,17 +168,21 @@ namespace Inkwave
             stageName.text = md.name;
             stageBlurb.text = md.blurb;
             bool practice = mode == "practice";
-            string modeName = practice ? "Practice" : mode == "zones" ? "Zone Control" : "Turf War";
-            string len = practice ? "NO CLOCK" : mode == "zones" ? "5 MIN + OVERTIME" : durLabel(nearestDuration(G.settings.matchLength));
+            string modeName = practice ? "Practice" : mode == "zones" ? "Zone Control" : mode == "boss" ? "Boss Battle" : "Turf War";
+            string len = practice ? "NO CLOCK" : mode == "zones" ? "5 MIN + OVERTIME" : mode == "boss" ? durLabel(bossDuration()) : durLabel(nearestDuration(G.settings.matchLength));
             startSub.text = $"{modeName} · {md.name} · {time.ToUpperInvariant()} · {len}";
         }
 
         public override void onShow()
         {
             bool practice = mode == "practice";
-            headerTitle.text = practice ? "PRACTICE" : mode == "zones" ? "ZONE CONTROL" : "TURF WAR";
-            headerSub.text = practice ? "Pick a stage · solo, no clock, no rivals" : mode == "zones" ? "Hold the live zone to count down from 100 · 4 v 4 against bots" : "Pick a stage and the time of day · 4 v 4 against bots";
+            bool boss = mode == "boss";
+            headerTitle.text = practice ? "PRACTICE" : mode == "zones" ? "ZONE CONTROL" : boss ? "BOSS BATTLE" : "TURF WAR";
+            headerSub.text = practice ? "Pick a stage · solo, no clock, no rivals" : mode == "zones" ? "Hold the live zone to count down from 100 · 4 v 4 against bots" : boss ? "Pick a stage and the time of day · your squad of 8 vs HULLBREAKER" : "Pick a stage and the time of day · 4 v 4 against bots";
             optsPanel.gameObject.SetActive(!practice);
+            diffLabel.text = boss ? "DIFFICULTY" : "BOT SKILL";
+            lenSeg.rt.gameObject.SetActive(!boss); bossLenSeg.rt.gameObject.SetActive(boss); bossLenSeg.refresh(bossDuration());
+            bossTag.gameObject.SetActive(boss); if (boss) bossTagArt.tint(G.teamColors[1], G.teamColors[0]);
             int i = System.Array.FindIndex(Config.MAPS, m => m.id == G.profile.lastMap);
             time = G.profile.lastTime;
             timeSeg.refresh(time);
@@ -183,7 +201,7 @@ namespace Inkwave
             GameMain.instance.startMatch(new MatchSetup
             {
                 mode = mode, map = md.id, time = time, difficulty = G.settings.difficulty,
-                duration = Mathf.Min(MATCH.maxDuration, nearestDuration(G.settings.matchLength)),
+                duration = mode == "boss" ? bossDuration() : Mathf.Min(MATCH.maxDuration, nearestDuration(G.settings.matchLength)),
             });
         }
     }

@@ -37,14 +37,14 @@ namespace Inkwave.Boss
     }
 
     // a crablet (phase 2+): small, fast, bursts on contact
-    public class Crab
+    public class BossCrab
     {
         public int id; public float x, y, z, yaw, hp, age, speed, retgt, popT; public int tgt = -1; public bool dead, popped;
         public BossModel.Crablet model;
     }
 
     // what a hit test found: a hit sphere (weak or not) or a crablet
-    public class BossHitInfo { public float t, dist; public BossModel.HitShape shape; public Crab crab; public bool weak; public Vector3 point; public bool boss; public object target => (object)crab ?? shape; }
+    public class BossHitInfo { public float t, dist; public BossModel.HitShape shape; public BossCrab crab; public bool weak; public Vector3 point; public bool boss; public object target => (object)crab ?? shape; }
 
     public class BossEntity
     {
@@ -62,7 +62,7 @@ namespace Inkwave.Boss
         public BossMove move;                                                   // the move record being played (null between moves)
         public int target = -1;                                                 // slot it's focused on
         public int flashN, weakN; public float hurt;
-        public readonly Dictionary<int, Crab> crabs = new Dictionary<int, Crab>();
+        public readonly Dictionary<int, BossCrab> crabs = new Dictionary<int, BossCrab>();
         public (float x, float z) home;
         public readonly Actor attacker;                                         // pseudo attacker for squidkid damage
         public readonly BossHazards hz;
@@ -295,7 +295,7 @@ namespace Inkwave.Boss
         }
         BossHitInfo _segCrabs(Vector3 a, Vector3 b, float pad, bool hasBest, float bestT)
         {
-            Crab hit = null; float hitT = 0;
+            BossCrab hit = null; float hitT = 0;
             float abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z, L2 = abx * abx + aby * aby + abz * abz; if (L2 == 0) L2 = 1e-9f;
             foreach (var c in crabs.Values)
             {
@@ -358,7 +358,7 @@ namespace Inkwave.Boss
         public void hit(Actor attacker, float dmg, object target, string wid, Vector3? point)
         {
             if (attacker == null || attacker.remote || dmg <= 0 || dead) return;
-            if (target is Crab cr) { _hitCrab(attacker, cr, dmg); return; }
+            if (target is BossCrab cr) { _hitCrab(attacker, cr, dmg); return; }
             bool weak = target is BossModel.HitShape hs && hs.weak;
             float d = dmg * (weak ? BOSS.weak : 1) * (stunned ? BOSS.stunned : 1) * (wid != null && BOSS.weapon.TryGetValue(wid, out var wm) ? wm : 1);
             if (point.HasValue)
@@ -437,7 +437,7 @@ namespace Inkwave.Boss
         }
 
         // ------------------------------------------------------------------------------------------ crablets
-        void _hitCrab(Actor attacker, Crab c, float dmg)
+        void _hitCrab(Actor attacker, BossCrab c, float dmg)
         {
             if (c.dead) return;
             c.hp -= dmg;
@@ -446,7 +446,7 @@ namespace Inkwave.Boss
             if (c.hp <= 0) { attacker.stats.splats++; crabPop(c, true); }
         }
         // a crablet bursts (killed: harmless, into the squad's ink · otherwise: a boss-ink burst that hurts)
-        public void crabPop(Crab c, bool killed)
+        public void crabPop(BossCrab c, bool killed)
         {
             if (c.dead) return;
             c.dead = true;
@@ -463,7 +463,7 @@ namespace Inkwave.Boss
             float g = G.level.groundHeight(x, z, y + 0.8f);
             if (g > -5 && !nav.inPad(x, z, 0.3f)) G.paint?.splat(new Vector3(x, g + 0.1f, z), killed ? 1.3f : 1.7f, killed ? 0 : 1, new SplatOpts { seed = random() });
         }
-        void _crabPopFx(Crab c, bool killed)
+        void _crabPopFx(BossCrab c, bool killed)
         {
             if (c.model != null && !c.popped) { c.popped = true; c.model.pop(); c.popT = 0; }
         }

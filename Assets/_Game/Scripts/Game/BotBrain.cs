@@ -5,8 +5,7 @@
 // heading (no twitch at waypoint switches / strafe flips), strafes ease, bots dodge-hop when hit, swim in to close
 // distance and retreat through own ink to heal when they're losing a duel.
 //
-// Zone Control: the team plan + zone roles live in BotBrain.Zones.cs. Boss Battle, the device/canopy "threats" layer, kit weapons and
-// the special-driving switch (zooka, stamp, crab …) arrive with M3 / M7 — their call sites are marked.
+// Zone Control: the team plan + zone roles live in BotBrain.Zones.cs; Boss Battle in BotBrain.Boss.cs.
 using System.Collections.Generic;
 using System.Linq;
 using Inkwave.World;
@@ -148,6 +147,7 @@ namespace Inkwave
             if (G.match == null || !G.match.playing()) { idle(); return; }
             think -= dt; jumpCd -= dt; bombCd -= dt; strafeT -= dt; paintPause -= dt; dodgeCd -= dt;
             acqT += dt; t += dt;
+            if (G.boss != null) { bossTick(dt); return; }   // Boss Battle: a different job (BotBrain.Boss.cs)
 
             // ---------------- perception
             if (think <= 0)

@@ -10,7 +10,7 @@
 // Runner state lives in runner.kit (a BladeState); runner.charge mirrors the charge (HUD meter, pose, blade glow) but
 // runner.charging stays false: that flag makes the core treat the kid as busy (no diving), and the blade may dive with
 // a charge held. World objects (waves, arc trails) are module-owned (tick / clear). Model: BladeModel.cs; trails and the
-// wave's look: BladeFX.cs. Not ported: the online ghosts, the Boss Battle hits (M7), the sounds (M5: played by name
+// wave's look: BladeFX.cs. Not ported: the online ghosts, the sounds (M5: played by name
 // through G.audio).
 using System.Collections.Generic;
 using Inkwave.World;
@@ -35,7 +35,7 @@ namespace Inkwave
         static readonly Hit _hit = new Hit(), _hit2 = new Hit();
         static WeaponDef W => Config.WEAPONS["blade"];
 
-        public class Swing { public bool heavy, fired, dev, stroke, sp; public float t, side, yaw, pitch; public readonly HashSet<Actor> hits = new HashSet<Actor>(); }
+        public class Swing { public bool heavy, fired, dev, stroke, sp, bossHit; public float t, side, yaw, pitch; public readonly HashSet<Actor> hits = new HashSet<Actor>(); }
 
         // ------------------------------------------------------------------------------------------ runner state
         static BladeState st(WeaponRunner R) => R.kit as BladeState ?? (BladeState)(R.kit = new BladeState { lastT = G.time });
@@ -138,7 +138,7 @@ namespace Inkwave
             float yaw = S.yaw, side = S.side, pitch = a.aimPitch;
             bool steep = pitch < -0.55f;
             float up = steep ? pitch * 0.85f : clamp(pitch, -0.4f, 0.45f) * 0.75f + 0.06f;
-            var vol = new HashSet<Actor>();
+            var vol = new HashSet<object>();
             int N = (int)w.tapDrops; float A = w.tapSpreadDeg * DEG;
             Color col = G.teamColors[a.team];
             for (int i = 0; i < N; i++)
@@ -235,7 +235,12 @@ namespace Inkwave
                 Actor.rumble(a, S.heavy ? 0.4f : 0.15f, S.heavy ? 0.45f : 0.2f, S.heavy ? 140 : 60);
                 emit("blade:hit", new Ev { actor = a, victim = e, damage = dmg, final = S.heavy });
             }
-            // (Boss Battle: the edge meets HULLBREAKER along the swing's centre line — M7)
+            // Boss Battle: the edge meets HULLBREAKER (or a crablet) along the swing's centre line — once per swing
+            if (G.boss != null && !S.bossHit)
+            {
+                var bh = G.boss.segHit(o, new Vector3(o.x + fx * reach, o.y, o.z + fz * reach), 0.55f);
+                if (bh != null) { S.bossHit = true; G.boss.hit(a, dmg, bh.target, "blade", bh.point); }
+            }
             // devices in reach (sprinklers, beacons, curtains): the blade cuts them too — once per swing
             if (!S.dev)
             {
@@ -248,7 +253,7 @@ namespace Inkwave
         class WaveRec
         {
             public Actor owner; public int team; public Vector3 pos, prev, dir; public float dist, t, paintAcc = 0.3f, dying = -1; public bool sp;
-            public Color col; public BladeFX.Wave fx; public WeaponDef w; public readonly HashSet<Actor> hits = new HashSet<Actor>();
+            public Color col; public BladeFX.Wave fx; public WeaponDef w; public readonly HashSet<Actor> hits = new HashSet<Actor>(); public bool bossHit;
         }
         static readonly List<WaveRec> WAVES = new List<WaveRec>();
         static void spawnWave(Actor a, WeaponDef w, Swing S)
@@ -331,7 +336,12 @@ namespace Inkwave
                 if ((G.camPos - e.pos).sqrMagnitude < 30 * 30)
                     G.fx?.burst(new Vector3(e.pos.x, y0 + Mathf.Min(h * 0.6f, 0.9f), e.pos.z), -Wv.dir, Wv.col, new FxOpts { count = 12, speed = 4.5f, size = 0.09f });
             }
-            // (Boss Battle: the crescent cuts HULLBREAKER / a crablet once on its way through — M7)
+            // Boss Battle: the crescent cuts HULLBREAKER / a crablet once on its way through
+            if (G.boss != null && !Wv.bossHit)
+            {
+                var bh = G.boss.segHit(Wv.prev, Wv.pos, w.waveWidth * 0.5f);
+                if (bh != null) { Wv.bossHit = true; G.boss.hit(Wv.owner, dmg, bh.target, "blade", bh.point); }
+            }
             // shields, curtains, devices and bubbles catch it; walls break it
             bool stop = false;
             if (G.subs.blockShot(Wv.prev, Wv.pos, Wv.team, dmg) || (G.specials?.shotHit(Wv.prev, Wv.pos, Wv.team, dmg, Wv.owner) ?? false)) { endWave(Wv, Wv.pos, -Wv.dir); stop = true; }

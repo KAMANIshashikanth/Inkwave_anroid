@@ -44,6 +44,7 @@ namespace Inkwave
             var h = go.AddComponent<Hud>();
             h.build();
             G.hud = h;
+            BossAudio.install();   // boss-mode sfx + music director (idle outside boss matches)
             return h;
         }
 
@@ -111,6 +112,7 @@ namespace Inkwave
             buildCrosshair();
             buildMap();
             buildOverlays();   // kill cards, call-outs, prompt, fps, banners, counts, status, jump note
+            buildBoss();       // Boss Battle: boss bar, move callouts, damage numbers, title card / banners / endings
             // nested canvases: a change inside one only rebuilds that one's batches (uGUI rebuilds a whole canvas otherwise)
             foreach (var rt in new[] { mapRt, xh, dmLayer, mkLayer, cheerLayer, ddLayer, spRt, dio, timerRt, squads[0].root, squads[1].root, tankRt }) { rt.gameObject.AddComponent<Canvas>(); }
             mapRt.gameObject.AddComponent<GraphicRaycaster>(); dio.gameObject.AddComponent<GraphicRaycaster>();
@@ -136,6 +138,7 @@ namespace Inkwave
             layoutCrosshair();
             layoutMapFrame();
             layoutOverlays();
+            layoutBoss();
         }
 
         /** the top of the right-hand column: under the top touch buttons on a touch screen (canvas units from the top) */
@@ -236,6 +239,7 @@ namespace Inkwave
                 if (!m.practice) updSquads(m);
                 if (a != null) { updSpecial(a, dt); updSubBadge(a); updStatus(a); }
                 updTurf(dt);
+                updBoss(dt);
             }
             using (Perf.HudCross.Auto()) if (a != null) { updCrosshair(a, m, dt); updTank(a, dt); }
             using (Perf.HudMap.Auto()) updMap(m, a, dt);
@@ -253,7 +257,8 @@ namespace Inkwave
 
         void recolor()
         {
-            foreach (var s in squads) s.recolor(s.side == 0 ? ca : cb);
+            foreach (var s in squads) s.recolor(s.side == 0 || bossOn ? ca : cb);
+            if (bossOn) bossColors();
             spMat.SetColor("_ColMid", ca); spMat.SetColor("_ColLight", caL);
             spGlow.color = alpha(ca, spGlow.color.a);
             spRing.color = caL;
@@ -381,6 +386,14 @@ namespace Inkwave
         void updSquads(Match m)
         {
             int me = myTeam();
+            if (bossOn)
+            {
+                // the 4v4 roster slots re-used for the squad: up to 8 kids, 4 either side of the timer, all in squad ink
+                int n = 0;
+                foreach (var a in m.actors) { if (a.team != 0 || n >= 8) continue; updSlot(squads[n / 4].slots[n % 4], a, n / 4); n++; }
+                for (; n < 8; n++) { var s = squads[n / 4].slots[n % 4]; if (s.key != -1) { s.key = -1; s.rt.gameObject.SetActive(false); } }
+                return;
+            }
             for (int side = 0; side < 2; side++)
             {
                 int team = side ^ me;
@@ -409,7 +422,7 @@ namespace Inkwave
             if (ready)
             {
                 float k = 0.5f - 0.5f * Mathf.Cos(t * TAU / 1.1f);
-                s.glow.color = alpha(side == 0 ? caL : cbL, 0.35f + 0.35f * k);
+                s.glow.color = alpha(side == 0 || bossOn ? caL : cbL, 0.35f + 0.35f * k);
                 s.badgeRt.anchoredPosition = new Vector2(0, 0.15f * u * k);
             }
             if (s.key == key) return;
@@ -419,7 +432,7 @@ namespace Inkwave
             if (s.wId != p.weaponId) { s.wId = p.weaponId; s.w.set("weapon", UiIcons.weaponKey(p.weaponId), Color.white); }
             bool wasAlive = fresh || s.pAlive, wasReady = !fresh && s.pReady;
             s.pAlive = p.alive; s.pReady = ready;
-            s.badge.tint(p.alive ? (side == 0 ? ca : cb) : hex("#4a4458"));
+            s.badge.tint(p.alive ? (side == 0 || bossOn ? ca : cb) : hex("#4a4458"));
             s.w.rt.GetComponentInChildren<Image>().color = new Color(1, 1, 1, p.alive ? 1 : 0.35f);
             s.x.enabled = !p.alive;
             s.n.text = p.alive || resp == 0 ? "" : resp.ToString();

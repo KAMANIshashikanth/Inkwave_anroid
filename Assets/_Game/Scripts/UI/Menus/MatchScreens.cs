@@ -21,10 +21,11 @@ namespace Inkwave
         public bool won, practice;
         public Vector2 coverage;
         public string mode = "turf", reason; public int[] counts; public float[] penalty;   // Zone Control: the final counts
+        public Boss.BossResult boss;                                                       // Boss Battle: the fight's numbers
         public string map, time;
         public Profile.XpGain xp;
         public readonly System.Collections.Generic.List<PlayerLine> players = new System.Collections.Generic.List<PlayerLine>();
-        public class PlayerLine { public string name, weapon; public int team, splats, deaths; public float turf; public bool local; public CharacterStyle.Style style; }
+        public class PlayerLine { public string name, weapon; public int team, splats, deaths, weakHits; public float turf, damage; public bool local, bot; public CharacterStyle.Style style; }
     }
 
     public class PauseScreen : MenuScreen
@@ -215,6 +216,38 @@ namespace Inkwave
             }
         }
 
+        // Boss Battle: the squad ranked by damage, split over two columns (4 + 4) — menus.js bossTable
+        void squadBoss(RectTransform host, List<MatchSummary.PlayerLine> ranked, int start)
+        {
+            foreach (Transform c in host) Object.Destroy(c.gameObject);
+            var col = G.teamColors[0];
+            var head = UiKit.title(host, start > 0 ? "SQUAD · 5–8" : data.won ? "SQUAD · SUNK IT" : "SQUAD · TOP 4", UiTheme.FS_L, col, TextAnchor.MiddleLeft, 1.6f);
+            head.rectTransform.place(0, 1, 0, 0.5f, new Vector2(6, -14), new Vector2(380, 28));
+            var cols = UiKit.text(host, "DAMAGE   WEAK   SPLATS / SPLATTED", UiTheme.FS_XS, UiTheme.MUTED, TextAnchor.MiddleRight, UiTheme.display);
+            cols.rectTransform.place(1, 1, 1, 0.5f, new Vector2(-12, -14), new Vector2(280, 20));
+            for (int i = 0; i < 4 && start + i < ranked.Count; i++)
+            {
+                var p = ranked[start + i];
+                var row = UiKit.roundImage(host, "p", p.local ? new Color(col.r, col.g, col.b, 0.3f) : new Color(0.08f, 0.07f, 0.11f, 0.82f), 10);
+                row.rectTransform.place(0, 1, 0, 1, new Vector2(0, -32 - i * 46), new Vector2(400, 42));
+                var rk = UiKit.title(row.transform, (start + i + 1).ToString(), UiTheme.FS_S, UiTheme.MUTED, TextAnchor.MiddleCenter, 0); rk.rectTransform.place(0, 0.5f, 0, 0.5f, new Vector2(2, 0), new Vector2(16, 30));
+                var ih = UiKit.node("ic", row.transform).place(0, 0.5f, 0, 0.5f, new Vector2(18, 0), new Vector2(34, 34));
+                var ic = UiIcons.weapon(ih, p.weapon, col); ic.rt.fill();
+                var n = UiKit.text(row.transform, p.name + (p.local ? "  (YOU)" : ""), UiTheme.FS_M, Color.white, TextAnchor.MiddleLeft, null, FontStyle.Bold);
+                n.rectTransform.fill(58, 0, 170, 0);
+                int pi = data.players.IndexOf(p);
+                if (awards != null && pi >= 0)
+                {
+                    float bx = 58 + Mathf.Min(n.preferredWidth, 150) + 8;
+                    foreach (var aw in awards[pi]) { if (bx > 230) break; badge(row.transform, aw, new Vector2(bx, 0), 22); bx += 24; }
+                }
+                var s = UiKit.text(row.transform, $"{p.damage:#,0}   {p.weakHits}   {p.splats} / {p.deaths}", UiTheme.FS_S, Color.white, TextAnchor.MiddleRight, UiTheme.display);
+                s.rectTransform.fill(0, 0, 12, 0);
+            }
+        }
+        static string clock(float t) { t = Mathf.Max(0, t); int m = Mathf.FloorToInt(t / 60), ss = Mathf.FloorToInt(t % 60); return $"{m}:{ss:00}"; }
+        float bossHpLeft = 1, bossTime; bool bossRes;
+
         static void badge(Transform host, Awards.Award aw, Vector2 pos, float size)
         {
             var d = UiKit.image(host, "aw:" + aw.def.id, Awards.metal(aw.def.metal, 1), UiSprites.disc);
@@ -248,6 +281,7 @@ namespace Inkwave
             foreach (Transform c in tagRt) Object.Destroy(c.gameObject);
             medalFx.Clear();
             awards = null;
+            bossRes = false;
             if (!data.practice)
             {
                 var kids = new List<(string, CharacterStyle.Style, string)>();
@@ -255,11 +289,20 @@ namespace Inkwave
                 int myTeam = me != null ? me.team : 0;
                 if (me != null) kids.Add((me.weapon, G.profile.style, me.name));
                 foreach (var q in data.players) if (q.team == myTeam && !q.local && kids.Count < 4) kids.Add((q.weapon, q.style, q.name));
+                bossRes = data.mode == "boss";
+                if (bossRes)
+                {
+                    // the squad's top four (by damage) on the podium
+                    kids.Clear();
+                    var top = new List<MatchSummary.PlayerLine>(data.players); top.Sort((x1, x2) => x2.damage.CompareTo(x1.damage));
+                    for (int i = 0; i < Mathf.Min(4, top.Count); i++) kids.Add((top[i].weapon, top[i].local ? G.profile.style : top[i].style, top[i].name));
+                }
                 var sc = Showcase.ensure();
                 sc.focus = new Vector2(0.6f, 0.73f);
                 sc.showResults(data.won, G.teamColors[myTeam], kids);
                 var res = Awards.compute(data.players, data.won, data.coverage);
-                awards = res.byPlayer;
+                awards = bossRes ? Awards.computeBoss(data.players) : res.byPlayer;
+                if (bossRes) res.match.Clear();
                 int self = data.players.FindIndex(q => q.local);
                 if (self >= 0 && awards[self].Count > 0)
                 {
@@ -300,9 +343,29 @@ namespace Inkwave
             // dark text on a light team colour: a light outline (a dark one turned the number into a blob)
             foreach (var tx in new[] { pctA, pctB }) foreach (var sh in tx.GetComponents<Shadow>()) sh.effectColor = tx.color == UiTheme.K ? new Color(1, 1, 1, 0.55f) : UiTheme.K;
             barA.transform.parent.parent.gameObject.SetActive(!data.practice);
-            squad(squadA, 0);
-            squadB.gameObject.SetActive(!data.practice);
-            if (!data.practice) squad(squadB, 1);
+            if (bossRes && data.boss != null)
+            {
+                // HULLBREAKER's HP drains to what was left, the clock counts up (tick); the tag stamps SUNK / IT GOT AWAY
+                var B = data.boss;
+                bossHpLeft = B.maxHp > 0 ? Mathf.Clamp01(B.hp / B.maxHp) : (B.win ? 0 : 1); bossTime = B.time;
+                barA.color = G.teamColors[1]; barA.transform.parent.GetComponent<Image>().color = new Color(0.08f, 0.07f, 0.11f, 1);
+                barA.rectTransform.anchorMax = new Vector2(1, 1);
+                pctA.color = UiTheme.ink(G.teamColors[1]); pctB.color = Color.white;
+                pctA.text = $"HULLBREAKER  ·  PHASE {B.phase}  ·  HP 100%"; pctB.text = (B.win ? "CLEAR TIME " : "TIME UP ") + "0:00";
+                foreach (Transform c in tagRt) Object.Destroy(c.gameObject);
+                var pill = UiKit.roundImage(tagRt, "tag", B.win ? UiTheme.HV : UiTheme.MUTED, 12); pill.rectTransform.fill();
+                var tt = UiKit.text(pill.transform, B.win ? $"<b>HULLBREAKER SUNK</b>  in {clock(B.time)}" : $"<b>IT GOT AWAY</b>  {Mathf.Max(1, Mathf.RoundToInt(bossHpLeft * 100))}% HP left", UiTheme.FS_S, UiTheme.K, TextAnchor.MiddleCenter); tt.rectTransform.fill();
+                var ranked = new List<MatchSummary.PlayerLine>(data.players); ranked.Sort((x1, x2) => x2.damage != x1.damage ? x2.damage.CompareTo(x1.damage) : x2.turf.CompareTo(x1.turf));
+                squadBoss(squadA, ranked, 0);
+                squadB.gameObject.SetActive(ranked.Count > 4);
+                if (ranked.Count > 4) squadBoss(squadB, ranked, 4);
+            }
+            else
+            {
+                squad(squadA, 0);
+                squadB.gameObject.SetActive(!data.practice);
+                if (!data.practice) squad(squadB, 1);
+            }
             var x = data.xp;
             if (x != null)
             {
@@ -322,6 +385,13 @@ namespace Inkwave
             if (data == null) return;
             t += dt;
             float k = Mathf.Clamp01((t - 0.6f) / 1.4f);
+            if (bossRes && data.boss != null)
+            {
+                float bk = Mathf.Clamp01((t - 0.4f) / 1.6f), e = 1 - (1 - bk) * (1 - bk) * (1 - bk), hp = 1 + (bossHpLeft - 1) * e;
+                barA.rectTransform.anchorMax = new Vector2(hp, 1);
+                pctA.text = $"HULLBREAKER  ·  PHASE {data.boss.phase}  ·  HP {Mathf.RoundToInt(hp * 100)}%";
+                pctB.text = (data.boss.win ? "CLEAR TIME " : "TIME UP ") + clock(bossTime * e);
+            }
             if (levelled)
             {
                 // fill to the top, roll over, then fill to the new value

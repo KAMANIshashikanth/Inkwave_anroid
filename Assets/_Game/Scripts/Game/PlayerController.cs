@@ -29,6 +29,7 @@ namespace Inkwave
         readonly InputState input;
         public bool mapHeld, enabled = true, inRange;
         public Actor onTarget;
+        public bool onBoss;   // Boss Battle: the crosshair is on HULLBREAKER (the reticle lights up as for an enemy)
         Vector2 padLook;
         float edgeT;
         readonly InputState.StickOut _stick = new InputState.StickOut();
@@ -296,6 +297,13 @@ namespace Inkwave
                     float d = t * reach;
                     if (d < best) { best = d; onTarget = e; }
                 }
+            }
+            // boss mode: the crosshair stops on HULLBREAKER's shell (lobs land on it, the reticle lights up)
+            onBoss = false;
+            if (G.boss != null)
+            {
+                float bd = G.boss.rayDist(start, fwd, best);
+                if (bd > 0 && bd < best) { onTarget = null; onBoss = true; a.aimPoint = start + fwd * bd; }
             }
             if (onTarget != null)
             {
