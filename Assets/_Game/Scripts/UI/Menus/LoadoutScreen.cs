@@ -16,6 +16,7 @@ namespace Inkwave
         readonly Image[] statFill = new Image[5];
         readonly Text[] statVal = new Text[5];
         UiIcons.TwoTone subIcon, spIcon, bigIcon;
+        Image standDisc;   // (the weapon icon stand: hidden while the showcase pedestal shows the kid)
 
         static readonly (string key, string label, string icon)[] STATS =
             { ("range", "RANGE", "target"), ("damage", "DAMAGE", "bolt"), ("rate", "FIRE RATE", "clock"), ("mobility", "MOBILITY", "feather"), ("paint", "INK COVERAGE", "drop") };
@@ -77,7 +78,7 @@ namespace Inkwave
             var pr = UiKit.button(root, "PRACTICE", practice, "accent", UiIcons.glyph("play"), "Try this loadout solo", 34, 16);
             pr.rt.place(1, 1, 1, 1, new Vector2(-40, -36), new Vector2(380, 92));
             pr.press.sound = "ui_confirm";
-            var disc = UiKit.roundImage(root, "stand", new Color(1, 1, 1, 0.06f), 150);
+            var disc = standDisc = UiKit.roundImage(root, "stand", new Color(1, 1, 1, 0.06f), 150);
             disc.rectTransform.place(1, 0.5f, 0.5f, 0.5f, new Vector2(-230, -40), new Vector2(300, 300));
             var bh = UiKit.node("big", disc.transform).fill(30, 30, 30, 30);
             bigIcon = UiIcons.weapon(bh, "shooter", UiTheme.A); bigIcon.rt.fill();
@@ -129,6 +130,7 @@ namespace Inkwave
             G.profile.weapon = id;
             G.profile.save();
             refresh();
+            Showcase.I?.showLoadout(id, UiTheme.A, G.profile.style);   // the kid hops and twirls into the new weapon
         }
 
         void practice()
@@ -159,6 +161,14 @@ namespace Inkwave
             bigName.text = w.name;
         }
 
-        public override void onShow() => refresh();
+        public override void onShow()
+        {
+            refresh();
+            // the squidkid on the showcase pedestal in the free right-hand area (main.js _onScreen('loadout') → showLoadout)
+            var sc = Showcase.ensure();
+            sc.focus = new Vector2(1 - 230f / Mathf.Max(1, root.rect.width), 0.5f);
+            sc.showLoadout(G.profile.weapon, UiTheme.A, G.profile.style);
+            standDisc.gameObject.SetActive(false);
+        }
     }
 }

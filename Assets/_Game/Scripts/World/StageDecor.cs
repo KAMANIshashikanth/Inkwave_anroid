@@ -62,7 +62,7 @@ namespace Inkwave.World
             if (T != null)
             {
                 if (c.flag) c.teams = T.flags;
-                else c.recs = o.name == "props:banners" ? T.banners : T.bunting;
+                else c.recs = o.clothRecs != null && o.clothRecs.Length > 0 ? o.clothRecs : o.name == "props:banners" ? T.banners : T.bunting;
             }
             cloth.Add(c);
         }

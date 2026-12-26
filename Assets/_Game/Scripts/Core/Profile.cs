@@ -17,6 +17,7 @@ namespace Inkwave
         public int level = 1, xp, wins, played;
         public string weapon = "shooter", sub = "", special = "";   // "" = the weapon's own sub / special
         public string lastMap = "tidewater", lastTime = "day", lastMode = "turf";
+        public CharacterStyle.Style style = new CharacterStyle.Style();   // the Locker look (-1 fields derive from the name)
 
         const string KEY = "colorsplash.profile";
 
@@ -29,6 +30,7 @@ namespace Inkwave
             if (Config.mapById(p.lastMap) == null) p.lastMap = "tidewater";
             if (p.lastTime != "dusk") p.lastTime = "day";
             if (p.level < 1) p.level = 1;
+            if (p.style == null) p.style = new CharacterStyle.Style();
             return p;
         }
 
@@ -46,10 +48,10 @@ namespace Inkwave
         public class XpGain { public int before, gained, levelBefore, levelAfter; public float turf; public int splats; public bool won; }
 
         // a finished match: XP (PROGRESSION), level-ups, wins / played
-        public XpGain award(bool won, float turfPoints, int splats)
+        public XpGain award(bool won, float turfPoints, int splats, int bonus = 0)
         {
             var g = new XpGain { before = xp, levelBefore = level, turf = turfPoints, splats = splats, won = won };
-            g.gained = Mathf.RoundToInt((won ? PROGRESSION.xpWin : PROGRESSION.xpLose) + turfPoints * PROGRESSION.xpPerTurfPoint + splats * PROGRESSION.xpPerSplat);
+            g.gained = Mathf.RoundToInt((won ? PROGRESSION.xpWin : PROGRESSION.xpLose) + turfPoints * PROGRESSION.xpPerTurfPoint + splats * PROGRESSION.xpPerSplat) + bonus;
             xp += g.gained;
             while (xp >= xpToNext) { xp -= xpToNext; level++; }
             g.levelAfter = level;

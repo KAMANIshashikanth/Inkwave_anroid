@@ -385,6 +385,7 @@ namespace Inkwave
                 G.projectiles.applyHit(t.owner, e, dmg, "torpedo");
             }
             G.subs?.damageArea(c, s.radius, 60, t.team);
+            G.boss?.splash(t.owner, c, s.radius, s.damageMax, s.damageMin, "torpedo");   // Boss Battle
             if (full) spawnDrops(t, c);
         }
         static void shootDown(Item t)

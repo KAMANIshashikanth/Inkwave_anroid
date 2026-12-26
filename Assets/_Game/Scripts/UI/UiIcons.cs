@@ -65,5 +65,22 @@ namespace Inkwave
         public static TwoTone weapon(Transform parent, string weaponId, Color ink) => twoTone(parent, "weapon", weaponKey(weaponId), ink);
         public static TwoTone sub(Transform parent, string subId, Color ink) => twoTone(parent, "sub", subKey(subId), ink);
         public static TwoTone special(Transform parent, string specialId, Color ink) => twoTone(parent, "special", specialKey(specialId), ink);
+
+        // a three-layer illustration (Tools/bake/pages/menu-art.js: the How to Play rule art): the base with its team-ink parts
+        // black, then the team A and team B masks tinted with the current team colours
+        public class Art
+        {
+            public RectTransform rt; public Image baseImg, aImg, bImg;
+            public void tint(Color a, Color b) { if (aImg != null) aImg.color = a; if (bImg != null) bImg.color = b; }
+        }
+        public static Art art(Transform parent, string id, Color a, Color b)
+        {
+            var t = new Art { rt = UiKit.node("art:" + id, parent) };
+            Image layer(string name, Sprite s, Color c) { if (s == null) return null; var im = UiKit.image(t.rt, name, c, s); im.preserveAspect = true; im.rectTransform.fill(); return im; }
+            t.baseImg = layer("base", load("Icons/" + id), Color.white);
+            t.aImg = layer("a", cache.ContainsKey("Icons/" + id + "_a") || Resources.Load<Texture2D>("UI/Icons/" + id + "_a") != null ? load("Icons/" + id + "_a") : null, a);
+            t.bImg = layer("b", cache.ContainsKey("Icons/" + id + "_b") || Resources.Load<Texture2D>("UI/Icons/" + id + "_b") != null ? load("Icons/" + id + "_b") : null, b);
+            return t;
+        }
     }
 }

@@ -1,7 +1,9 @@
 // menus.js _scr_pause and _scr_results (Task 14). Pause: RESUME / SETTINGS / HOW TO PLAY / QUIT MATCH (press twice)
 // beside the match card (mode, bots, stage, time left, your turf / splats / splatted / special, both squads).
-// Results: VICTORY / DEFEAT, the turf split, both squads' turf points and splats, the XP earned with the level bar,
+// Results: VICTORY / DEFEAT, the turf split (+ the PHOTO FINISH / LANDSLIDE tag), both squads' turf points and splats with
+// each player's award badges, YOUR MEDALS (menu-art.js computeAwards — stamped in one by one), the XP earned with the level bar,
 // then PLAY AGAIN (same stage and rules), CHANGE STAGE or MAIN MENU.
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -18,10 +20,12 @@ namespace Inkwave
     {
         public bool won, practice;
         public Vector2 coverage;
+        public string mode = "turf", reason; public int[] counts; public float[] penalty;   // Zone Control: the final counts
+        public Boss.BossResult boss;                                                       // Boss Battle: the fight's numbers
         public string map, time;
         public Profile.XpGain xp;
         public readonly System.Collections.Generic.List<PlayerLine> players = new System.Collections.Generic.List<PlayerLine>();
-        public class PlayerLine { public string name, weapon; public int team, splats, deaths; public float turf; public bool local; }
+        public class PlayerLine { public string name, weapon; public int team, splats, deaths, weakHits; public float turf, damage; public bool local, bot; public CharacterStyle.Style style; }
     }
 
     public class PauseScreen : MenuScreen
@@ -142,22 +146,26 @@ namespace Inkwave
         public override string parent => "main";
         Text banner, pctA, pctB, xpGain, lvl, lvlUp;
         Image barA, xpFill;
-        RectTransform squadA, squadB;
+        RectTransform squadA, squadB, medalsRt, tagRt;
         float t, xpFrom, xpTo; bool levelled;
+        List<Awards.Award>[] awards;
+        readonly List<(RectTransform rt, float at, bool done, bool mvp)> medalFx = new List<(RectTransform, float, bool, bool)>();
 
         public override void build()
         {
-            banner = UiKit.title(root, "VICTORY!", 84, Color.white, TextAnchor.MiddleCenter, 4f);
-            banner.rectTransform.place(0.5f, 1, 0.5f, 0.5f, new Vector2(0, -78), new Vector2(900, 110));
+            banner = UiKit.title(root, "VICTORY!", 84, Color.white, TextAnchor.MiddleLeft, 4f);
+            banner.rectTransform.place(0, 1, 0, 0.5f, new Vector2(48, -70), new Vector2(600, 110));
             var bar = UiKit.panel(root, "turf", UiTheme.B, 16, true, 3);
-            ((RectTransform)bar.transform.parent).place(0.5f, 1, 0.5f, 1, new Vector2(0, -146), new Vector2(820, 44));
+            ((RectTransform)bar.transform.parent).place(0.5f, 1, 0.5f, 1, new Vector2(0, -302), new Vector2(820, 40));
             bar.gameObject.AddComponent<Mask>().showMaskGraphic = true;
             barA = UiKit.image(bar.transform, "a", UiTheme.A);
             barA.rectTransform.anchorMin = Vector2.zero; barA.rectTransform.anchorMax = new Vector2(0.5f, 1); barA.rectTransform.offsetMin = barA.rectTransform.offsetMax = Vector2.zero;
             pctA = UiKit.title(bar.transform, "", 26, Color.white, TextAnchor.MiddleLeft, 2); pctA.rectTransform.fill(16, 0, 0, 0);
             pctB = UiKit.title(bar.transform, "", 26, Color.white, TextAnchor.MiddleRight, 2); pctB.rectTransform.fill(0, 0, 16, 0);
-            squadA = UiKit.node("A", root).place(0.5f, 1, 1, 1, new Vector2(-10, -212), new Vector2(400, 250));
-            squadB = UiKit.node("B", root).place(0.5f, 1, 0, 1, new Vector2(10, -212), new Vector2(400, 250));
+            squadA = UiKit.node("A", root).place(0.5f, 1, 1, 1, new Vector2(-10, -352), new Vector2(400, 220));
+            squadB = UiKit.node("B", root).place(0.5f, 1, 0, 1, new Vector2(10, -352), new Vector2(400, 220));
+            medalsRt = UiKit.node("medals", root).place(0, 1, 0, 1, new Vector2(40, -126), new Vector2(240, 300));
+            tagRt = UiKit.node("tag", root).place(0.5f, 1, 0.5f, 0.5f, new Vector2(0, -334), new Vector2(260, 24));
             var xp = UiKit.panel(root, "xp", UiTheme.PANEL, 16);
             ((RectTransform)xp.transform.parent).place(0.5f, 0, 0.5f, 0, new Vector2(-230, 34), new Vector2(500, 96));
             var lp = UiKit.roundImage(xp.transform, "lvl", Color.white, 10);
@@ -190,21 +198,133 @@ namespace Inkwave
             {
                 if (p.team != team) continue;
                 var row = UiKit.roundImage(host, "p", p.local ? new Color(col.r, col.g, col.b, 0.3f) : new Color(0.08f, 0.07f, 0.11f, 0.82f), 10);
-                row.rectTransform.place(0, 1, 0, 1, new Vector2(0, -34 - i * 50), new Vector2(400, 44));
+                row.rectTransform.place(0, 1, 0, 1, new Vector2(0, -32 - i * 46), new Vector2(400, 42));
                 var ih = UiKit.node("ic", row.transform).place(0, 0.5f, 0, 0.5f, new Vector2(6, 0), new Vector2(38, 38));
                 var ic = UiIcons.weapon(ih, p.weapon, col); ic.rt.fill();
                 var n = UiKit.text(row.transform, p.name + (p.local ? "  (YOU)" : ""), UiTheme.FS_M, Color.white, TextAnchor.MiddleLeft, null, FontStyle.Bold);
                 n.rectTransform.fill(52, 0, 150, 0);
+                // award badges (menu-art.js awardBadge): a metal disc with the award's icon, after the name
+                int pi = data.players.IndexOf(p);
+                if (awards != null && pi >= 0)
+                {
+                    float bx = 52 + Mathf.Min(n.preferredWidth, 190) + 8;
+                    foreach (var aw in awards[pi]) { badge(row.transform, aw, new Vector2(bx, 0), 24); bx += 26; }
+                }
                 var s = UiKit.text(row.transform, $"{p.turf:0}p   {p.splats} / {p.deaths}", UiTheme.FS_S, Color.white, TextAnchor.MiddleRight, UiTheme.display);
                 s.rectTransform.fill(0, 0, 12, 0);
                 i++;
             }
         }
 
+        // Boss Battle: the squad ranked by damage, split over two columns (4 + 4) — menus.js bossTable
+        void squadBoss(RectTransform host, List<MatchSummary.PlayerLine> ranked, int start)
+        {
+            foreach (Transform c in host) Object.Destroy(c.gameObject);
+            var col = G.teamColors[0];
+            var head = UiKit.title(host, start > 0 ? "SQUAD · 5–8" : data.won ? "SQUAD · SUNK IT" : "SQUAD · TOP 4", UiTheme.FS_L, col, TextAnchor.MiddleLeft, 1.6f);
+            head.rectTransform.place(0, 1, 0, 0.5f, new Vector2(6, -14), new Vector2(380, 28));
+            var cols = UiKit.text(host, "DAMAGE   WEAK   SPLATS / SPLATTED", UiTheme.FS_XS, UiTheme.MUTED, TextAnchor.MiddleRight, UiTheme.display);
+            cols.rectTransform.place(1, 1, 1, 0.5f, new Vector2(-12, -14), new Vector2(280, 20));
+            for (int i = 0; i < 4 && start + i < ranked.Count; i++)
+            {
+                var p = ranked[start + i];
+                var row = UiKit.roundImage(host, "p", p.local ? new Color(col.r, col.g, col.b, 0.3f) : new Color(0.08f, 0.07f, 0.11f, 0.82f), 10);
+                row.rectTransform.place(0, 1, 0, 1, new Vector2(0, -32 - i * 46), new Vector2(400, 42));
+                var rk = UiKit.title(row.transform, (start + i + 1).ToString(), UiTheme.FS_S, UiTheme.MUTED, TextAnchor.MiddleCenter, 0); rk.rectTransform.place(0, 0.5f, 0, 0.5f, new Vector2(2, 0), new Vector2(16, 30));
+                var ih = UiKit.node("ic", row.transform).place(0, 0.5f, 0, 0.5f, new Vector2(18, 0), new Vector2(34, 34));
+                var ic = UiIcons.weapon(ih, p.weapon, col); ic.rt.fill();
+                var n = UiKit.text(row.transform, p.name + (p.local ? "  (YOU)" : ""), UiTheme.FS_M, Color.white, TextAnchor.MiddleLeft, null, FontStyle.Bold);
+                n.rectTransform.fill(58, 0, 170, 0);
+                int pi = data.players.IndexOf(p);
+                if (awards != null && pi >= 0)
+                {
+                    float bx = 58 + Mathf.Min(n.preferredWidth, 150) + 8;
+                    foreach (var aw in awards[pi]) { if (bx > 230) break; badge(row.transform, aw, new Vector2(bx, 0), 22); bx += 24; }
+                }
+                var s = UiKit.text(row.transform, $"{p.damage:#,0}   {p.weakHits}   {p.splats} / {p.deaths}", UiTheme.FS_S, Color.white, TextAnchor.MiddleRight, UiTheme.display);
+                s.rectTransform.fill(0, 0, 12, 0);
+            }
+        }
+        static string clock(float t) { t = Mathf.Max(0, t); int m = Mathf.FloorToInt(t / 60), ss = Mathf.FloorToInt(t % 60); return $"{m}:{ss:00}"; }
+        float bossHpLeft = 1, bossTime; bool bossRes;
+
+        static void badge(Transform host, Awards.Award aw, Vector2 pos, float size)
+        {
+            var d = UiKit.image(host, "aw:" + aw.def.id, Awards.metal(aw.def.metal, 1), UiSprites.disc);
+            d.rectTransform.place(0, 0.5f, 0, 0.5f, pos, new Vector2(size, size));
+            var e = UiKit.image(d.transform, "edge", UiTheme.K, UiSprites.ring); e.rectTransform.fill(-1, -1, -1, -1);
+            var ic = UiKit.node("i", d.transform); ic.anchorMin = new Vector2(0.16f, 0.16f); ic.anchorMax = new Vector2(0.84f, 0.84f); ic.offsetMin = ic.offsetMax = Vector2.zero;
+            UiIcons.twoTone(ic, "award", aw.def.icon, Awards.metal(aw.def.metal, 2)).rt.fill();
+        }
+        // menu-art.js medalMarkup: the big stamped medal (burst, ribbon, metal disc with the icon, label + value)
+        RectTransform medal(Transform host, Awards.Award aw, int i)
+        {
+            var rt = UiKit.node("medal:" + aw.def.id, host);
+            var burst = UiKit.image(rt, "burst", UiTheme.A, UiIcons.load("Icons/splat_kc" + (i % 4))); burst.preserveAspect = true; burst.rectTransform.place(0.5f, 1, 0.5f, 0.5f, new Vector2(0, -38), new Vector2(92, 92));
+            var rib = UiKit.image(rt, "ribbon", UiTheme.B); rib.rectTransform.place(0.5f, 1, 0.5f, 1, new Vector2(0, 0), new Vector2(26, 30));
+            var disc = UiKit.image(rt, "disc", Awards.metal(aw.def.metal, 1), UiSprites.disc); disc.rectTransform.place(0.5f, 1, 0.5f, 0.5f, new Vector2(0, -40), new Vector2(64, 64));
+            var rim = UiKit.image(disc.transform, "rim", Awards.metal(aw.def.metal, 0), UiSprites.ring); rim.rectTransform.fill(3, 3, 3, 3);
+            var edge = UiKit.image(disc.transform, "edge", UiTheme.K, UiSprites.ring); edge.rectTransform.fill(-2, -2, -2, -2);
+            var ic = UiKit.node("i", disc.transform); ic.anchorMin = new Vector2(0.2f, 0.2f); ic.anchorMax = new Vector2(0.8f, 0.8f); ic.offsetMin = ic.offsetMax = Vector2.zero;
+            UiIcons.twoTone(ic, "award", aw.def.icon, Awards.metal(aw.def.metal, 2)).rt.fill();
+            var lab = UiKit.title(rt, aw.def.label, 15, Color.white, TextAnchor.MiddleCenter, 2); lab.rectTransform.place(0.5f, 1, 0.5f, 1, new Vector2(0, -76), new Vector2(150, 20));
+            var val = UiKit.text(rt, aw.value ?? "", 11, UiTheme.MUTED, TextAnchor.MiddleCenter); val.rectTransform.place(0.5f, 1, 0.5f, 1, new Vector2(0, -96), new Vector2(150, 16));
+            return rt;
+        }
+
         public override void onShow()
         {
             if (data == null) return;
             t = 0;
+            // awards from the final stats (practice: none)
+            foreach (Transform c in medalsRt) Object.Destroy(c.gameObject);
+            foreach (Transform c in tagRt) Object.Destroy(c.gameObject);
+            medalFx.Clear();
+            awards = null;
+            bossRes = false;
+            if (!data.practice)
+            {
+                var kids = new List<(string, CharacterStyle.Style, string)>();
+                var me = data.players.Find(q => q.local);
+                int myTeam = me != null ? me.team : 0;
+                if (me != null) kids.Add((me.weapon, G.profile.style, me.name));
+                foreach (var q in data.players) if (q.team == myTeam && !q.local && kids.Count < 4) kids.Add((q.weapon, q.style, q.name));
+                bossRes = data.mode == "boss";
+                if (bossRes)
+                {
+                    // the squad's top four (by damage) on the podium
+                    kids.Clear();
+                    var top = new List<MatchSummary.PlayerLine>(data.players); top.Sort((x1, x2) => x2.damage.CompareTo(x1.damage));
+                    for (int i = 0; i < Mathf.Min(4, top.Count); i++) kids.Add((top[i].weapon, top[i].local ? G.profile.style : top[i].style, top[i].name));
+                }
+                var sc = Showcase.ensure();
+                sc.focus = new Vector2(0.6f, 0.73f);
+                sc.showResults(data.won, G.teamColors[myTeam], kids);
+                var res = Awards.compute(data.players, data.won, data.coverage);
+                awards = bossRes ? Awards.computeBoss(data.players) : res.byPlayer;
+                if (bossRes) res.match.Clear();
+                int self = data.players.FindIndex(q => q.local);
+                if (self >= 0 && awards[self].Count > 0)
+                {
+                    var cap = UiKit.roundImage(medalsRt, "cap", new Color(14 / 255f, 11 / 255f, 22 / 255f, 0.82f), 12);
+                    cap.rectTransform.place(0, 1, 0, 1, Vector2.zero, new Vector2(130, 24));
+                    var ct = UiKit.text(cap.transform, "YOUR MEDALS", UiTheme.FS_XS, Color.white, TextAnchor.MiddleCenter, null, FontStyle.Bold); ct.rectTransform.fill();
+                    var list = awards[self];
+                    for (int i = 0; i < Mathf.Min(4, list.Count); i++)
+                    {
+                        var m = medal(medalsRt, list[i], i);
+                        m.place(0, 1, 0.5f, 1, new Vector2(56 + i * 100, -28), new Vector2(110, 116));
+                        m.localScale = Vector3.one * 0.82f;
+                        m.localScale = Vector3.zero;
+                        medalFx.Add((m, 1.0f + i * 0.5f, false, list[i].def.id == "mvp"));
+                    }
+                }
+                foreach (var tg in res.match)
+                {
+                    var pill = UiKit.roundImage(tagRt, "tag", UiTheme.HV, 12); pill.rectTransform.fill();
+                    var tt = UiKit.text(pill.transform, $"<b>{tg.label}</b>  {tg.value}", UiTheme.FS_S, UiTheme.K, TextAnchor.MiddleCenter); tt.rectTransform.fill();
+                }
+            }
             var A = G.teamColors[0];
             banner.text = data.practice ? "PRACTICE OVER" : data.won ? "VICTORY!" : "DEFEAT";
             banner.color = data.won ? Color.white : UiTheme.MUTED;
@@ -212,11 +332,40 @@ namespace Inkwave
             barA.color = A; barA.transform.parent.GetComponent<Image>().color = G.teamColors[1];
             barA.rectTransform.anchorMax = new Vector2(a / sum, 1);
             pctA.text = $"{a * 100:0.0}%"; pctB.text = $"{b * 100:0.0}%";
+            if (data.mode == "zones" && data.counts != null)
+            {
+                // Zone Control: the count each team had left (the lower count won); the bar shares the progress to 0
+                float pa = 100 - data.counts[0], pb = 100 - data.counts[1], ps = Mathf.Max(1, pa + pb);
+                barA.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(pa / ps), 1);
+                pctA.text = $"COUNT {data.counts[0]}"; pctB.text = $"COUNT {data.counts[1]}";
+            }
             pctA.color = UiTheme.ink(A); pctB.color = UiTheme.ink(G.teamColors[1]);
+            // dark text on a light team colour: a light outline (a dark one turned the number into a blob)
+            foreach (var tx in new[] { pctA, pctB }) foreach (var sh in tx.GetComponents<Shadow>()) sh.effectColor = tx.color == UiTheme.K ? new Color(1, 1, 1, 0.55f) : UiTheme.K;
             barA.transform.parent.parent.gameObject.SetActive(!data.practice);
-            squad(squadA, 0);
-            squadB.gameObject.SetActive(!data.practice);
-            if (!data.practice) squad(squadB, 1);
+            if (bossRes && data.boss != null)
+            {
+                // HULLBREAKER's HP drains to what was left, the clock counts up (tick); the tag stamps SUNK / IT GOT AWAY
+                var B = data.boss;
+                bossHpLeft = B.maxHp > 0 ? Mathf.Clamp01(B.hp / B.maxHp) : (B.win ? 0 : 1); bossTime = B.time;
+                barA.color = G.teamColors[1]; barA.transform.parent.GetComponent<Image>().color = new Color(0.08f, 0.07f, 0.11f, 1);
+                barA.rectTransform.anchorMax = new Vector2(1, 1);
+                pctA.color = UiTheme.ink(G.teamColors[1]); pctB.color = Color.white;
+                pctA.text = $"HULLBREAKER  ·  PHASE {B.phase}  ·  HP 100%"; pctB.text = (B.win ? "CLEAR TIME " : "TIME UP ") + "0:00";
+                foreach (Transform c in tagRt) Object.Destroy(c.gameObject);
+                var pill = UiKit.roundImage(tagRt, "tag", B.win ? UiTheme.HV : UiTheme.MUTED, 12); pill.rectTransform.fill();
+                var tt = UiKit.text(pill.transform, B.win ? $"<b>HULLBREAKER SUNK</b>  in {clock(B.time)}" : $"<b>IT GOT AWAY</b>  {Mathf.Max(1, Mathf.RoundToInt(bossHpLeft * 100))}% HP left", UiTheme.FS_S, UiTheme.K, TextAnchor.MiddleCenter); tt.rectTransform.fill();
+                var ranked = new List<MatchSummary.PlayerLine>(data.players); ranked.Sort((x1, x2) => x2.damage != x1.damage ? x2.damage.CompareTo(x1.damage) : x2.turf.CompareTo(x1.turf));
+                squadBoss(squadA, ranked, 0);
+                squadB.gameObject.SetActive(ranked.Count > 4);
+                if (ranked.Count > 4) squadBoss(squadB, ranked, 4);
+            }
+            else
+            {
+                squad(squadA, 0);
+                squadB.gameObject.SetActive(!data.practice);
+                if (!data.practice) squad(squadB, 1);
+            }
             var x = data.xp;
             if (x != null)
             {
@@ -236,6 +385,13 @@ namespace Inkwave
             if (data == null) return;
             t += dt;
             float k = Mathf.Clamp01((t - 0.6f) / 1.4f);
+            if (bossRes && data.boss != null)
+            {
+                float bk = Mathf.Clamp01((t - 0.4f) / 1.6f), e = 1 - (1 - bk) * (1 - bk) * (1 - bk), hp = 1 + (bossHpLeft - 1) * e;
+                barA.rectTransform.anchorMax = new Vector2(hp, 1);
+                pctA.text = $"HULLBREAKER  ·  PHASE {data.boss.phase}  ·  HP {Mathf.RoundToInt(hp * 100)}%";
+                pctB.text = (data.boss.win ? "CLEAR TIME " : "TIME UP ") + clock(bossTime * e);
+            }
             if (levelled)
             {
                 // fill to the top, roll over, then fill to the new value
@@ -244,6 +400,17 @@ namespace Inkwave
             }
             else UiKit.setMeter(xpFill, Mathf.Lerp(xpFrom, xpTo, k));
             banner.rectTransform.localScale = Vector3.one * (1 + 0.25f * Mathf.Exp(-t * 6) * Mathf.Cos(t * 18));
+            // medals stamp in one by one (a squash pop + the sound; the MVP gets the fanfare sting)
+            for (int i = 0; i < medalFx.Count; i++)
+            {
+                var f = medalFx[i];
+                if (t < f.at) continue;
+                float mk = Mathf.Clamp01((t - f.at) / 0.45f);
+                float e = 1 + 2.70158f * Mathf.Pow(mk - 1, 3) + 1.70158f * Mathf.Pow(mk - 1, 2);
+                f.rt.localScale = Vector3.one * 0.82f * Mathf.LerpUnclamped(1.8f, 1, e) * Mathf.Min(1, mk * 4);
+                f.rt.localRotation = Quaternion.Euler(0, 0, (1 - e) * 14);
+                if (!f.done) { G.audio?.play(f.mvp ? "special_ready" : "ui_confirm", new AudioOpts { volume = 0.6f }); medalFx[i] = (f.rt, f.at, true, f.mvp); }
+            }
         }
         public override bool back() { GameMain.instance.toMenu("main"); return true; }
     }

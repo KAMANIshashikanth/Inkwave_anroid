@@ -742,6 +742,7 @@ namespace Inkwave
         public bool colorblind = false;
         public bool minimap = true;
         public float matchLength = 180;
+        public float bossLength = 240;          // Boss Battle fight length: 180 | 240 | 300
         public string lastMode = "turf";        // battle mode last picked on the stage select: 'turf' | 'zones'
         public string difficulty = "normal";
         public float rumble = 1.0f;             // gamepad vibration 0..1

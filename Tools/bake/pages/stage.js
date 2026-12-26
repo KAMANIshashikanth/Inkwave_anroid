@@ -148,6 +148,9 @@ function val(v) {
   if (Array.isArray(v)) return v.map(val);
   return undefined;
 }
+// team-coloured dressing (props.js _applyColors / decor.js setTeamColors): per cloth instance its team (-1 = own colour)
+// and tint toward white
+const clothRec = (r) => ({ team: r.team ?? -1, tint: num(r.tint || 0), color: val(r.color) });
 async function uniformsOf(U) {
   const o = {};
   for (const k in U) {
@@ -213,10 +216,23 @@ try {
   G.settings = { quality };
   const scene = new THREE.Scene(); G.scene = scene;
   const murals = await createMuralTexture();
+  // mode variants (variants.js): items in both Turf War and Zone Control go to the shared kit; `notIn: 'zones'` items to a
+  // turf-only kit and `onlyIn: 'zones'` items to a zones-only kit, so their merged meshes come out as separate objects
+  // (tagged notIn / onlyIn in the json; StageLoader skips the ones the built mode leaves out). The variant kits draw
+  // with the shared kit's materials (one prop atlas).
   const kit = new PropKit(scene, { castShadow: true, quality });
+  const kitT = new PropKit(scene, { castShadow: true, quality }), kitZ = new PropKit(scene, { castShadow: true, quality });
+  kitT.group.name = 'props~turf'; kitZ.group.name = 'props~zones';
+  for (const k of [kitT, kitZ]) { k.mat = kit.mat; k.atlas = kit.atlas; k.uTime = kit.uTime; }
   const colliders = [];
-  for (const it of dressingFor(id)) { if (!inMode(it, 'turf')) continue; const r = kit.add(it.type, it); if (r && r.colliders) colliders.push(...r.colliders); }
-  kit.build();
+  for (const it of dressingFor(id)) {
+    const t = inMode(it, 'turf'), z = inMode(it, 'zones');
+    const k = t && z ? kit : t ? kitT : z ? kitZ : null;
+    if (!k) continue;
+    const r = k.add(it.type, it);
+    if (t && r && r.colliders) colliders.push(...r.colliders);
+  }
+  kit.build(); kitT.build(); kitZ.build();
   const level = (G.level = new Level(layoutFor(MAP_LAYOUTS[id], 'turf'), colliders));
   murals.userData.setStage?.(id);
   const decor = new Decor(scene, level);
@@ -259,6 +275,11 @@ try {
     const rec = { name: o.name || '', path: path(o), geo: `g${gid}`, attrs: geoAttrs[gid], mat: [], pos: val(p), rot: val(q), scale: val(s),
       visible: visibleChain(o), castShadow: o.castShadow, receiveShadow: o.receiveShadow, renderOrder: o.renderOrder, frustumCulled: o.frustumCulled };
     for (const m of ms) rec.mat.push(await matRef(m));
+    // mode variant objects (see the kits above) + their own cloth records (the shared kit's ride in `teams`)
+    for (let p = o; p; p = p.parent) {
+      if (p === kitT.group) { rec.notIn = 'zones'; if (o.userData?.cloth) rec.clothRecs = o.userData.recs.map(clothRec); break; }
+      if (p === kitZ.group) { rec.onlyIn = 'zones'; if (o.userData?.cloth) rec.clothRecs = o.userData.recs.map(clothRec); break; }
+    }
     if (o.geometry.groups && o.geometry.groups.length > 1) rec.groups = o.geometry.groups.flatMap((g) => [g.start, g.count, g.materialIndex]);
     const n = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
     if (o.isInstancedMesh) {
@@ -344,7 +365,6 @@ try {
   };
   // team-coloured dressing (props.js _applyColors / decor.js setTeamColors): per cloth instance its team (-1 = own colour)
   // and tint toward white; the spawn pads in team order
-  const clothRec = (r) => ({ team: r.team ?? -1, tint: num(r.tint || 0), color: val(r.color) });
   const teams = {
     bunting: (kit._flags || []).map(clothRec), banners: (kit._banners || []).map(clothRec),
     flags: (decor.flags || []).map((f) => f.team),

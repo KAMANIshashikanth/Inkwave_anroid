@@ -1,7 +1,6 @@
 // menus.js _scr_title, _scr_main and _scr_mode (Task 14): the title over the attract orbit ("tap to start"), the main
 // menu (play / loadout / settings / how-to / credits, the profile card and the current loadout) and the battle-mode
-// pick. Online, the locker and Boss Battle are not offered (online is never ported; the locker and Zone Control are
-// later tasks: Zone Control shows as coming soon).
+// pick (Turf War, Zone Control and Boss Battle; online is never ported).
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -66,6 +65,7 @@ namespace Inkwave
             (string label, string icon, string screen, string d)[] items =
             {
                 ("LOADOUT", "pencil", "loadout", "Choose your weapon, sub and special"),
+                ("LOCKER", "shirt", "locker", "Choose your squidkid — tentacles, headgear, eyes, skin and outfit"),
                 ("SETTINGS", "gear", "settings", "Touch controls, camera, video, audio and gameplay options"),
                 ("HOW TO PLAY", "question", "howto", "The rules in 30 seconds, plus every control"),
                 ("CREDITS", "star", "credits", "The squidkids and code behind Color Splash"),
@@ -73,7 +73,7 @@ namespace Inkwave
             foreach (var it in items)
             {
                 var scr = it.screen; var d = it.d;
-                var b = UiKit.button(root, it.label, () => { LoadoutScreen.returnTo = SettingsScreen.returnTo = HowToScreen.returnTo = "main"; M.show(scr); }, "dark", UiIcons.glyph(it.icon), null, 26, 12);
+                var b = UiKit.button(root, it.label, () => { LoadoutScreen.returnTo = SettingsScreen.returnTo = HowToScreen.returnTo = LockerScreen.returnTo = "main"; M.show(scr); }, "dark", UiIcons.glyph(it.icon), null, 26, 12);
                 b.rt.place(0, 1, 0, 1, new Vector2(48, y), new Vector2(390, 56));
                 y -= 66;
             }
@@ -162,40 +162,154 @@ namespace Inkwave
     public class ModeScreen : MenuScreen
     {
         public override string scrim => "left";
+
+        // menus.js _scr_mode: one card per battle mode — the stage art with a tint in the card's colour, a slowly turning
+        // ink splat, the hero (two squids with VS / the zone glyph / the boss), the kicker, the name on a tape, the blurb
+        // and the chips. (Practice lives on the Loadout screen, as in the web build.)
+        class Card { public string id; public RectTransform rt, splat, squidA, squidB, tape; public float pick; }
+        readonly System.Collections.Generic.List<Card> cards = new System.Collections.Generic.List<Card>();
+        float t; bool picking;
+
+        public static (string id, string name, string kicker, string stage, string time, string blurb, (string glyph, string text)[] chips, bool boss)[] modes()
+        {
+            float len = G.settings != null ? G.settings.matchLength : MATCH.defaultDuration;
+            string dur = len < 120 ? $"{len:0} SEC" : $"{Mathf.RoundToInt(len / 60)} MIN";
+            var list = new System.Collections.Generic.List<(string, string, string, string, string, string, (string, string)[], bool)>
+            {
+                ("turf", "TURF WAR", "CLASSIC", "tidewater", "day", "Two teams of four, one harbour. Ink the most ground before the whistle.",
+                    new[] { ("users", "4 V 4"), ("clock", dur), ("bot", "VS BOTS") }, false),
+                ("zones", "ZONE CONTROL", "RANKED RULES", "crossmarket", "day", "Take the live zone and hold it: your count ticks down from 100. The zone moves, so keep up!",
+                    new[] { ("users", "4 V 4"), ("clock", $"{Mathf.RoundToInt(ZONES.duration / 60)}:00 + OT"), ("zone", "ROTATING ZONES") }, false),
+            };
+            if (BossOffer.available) list.Add(("boss", "BOSS BATTLE", "CO-OP", "kelpline", "dusk", BossOffer.blurb, BossOffer.chips(), true));
+            return list.ToArray();
+        }
+
         public override void build()
         {
             header("PLAY", "Pick how you want to play");
-            (string id, string label, string icon, string text, bool open)[] modes =
-            {
-                ("turf", "TURF WAR", "drop", "4 v 4 against bots. Ink the most ground before the clock runs out.", true),
-                ("practice", "PRACTICE", "target", "Solo on an empty stage — no clock, no rivals. Try any loadout.", true),
-                ("zones", "ZONE CONTROL", "flag", "Hold the live zone to count down from 100 — first to 0 wins.", false),
-            };
+            cards.Clear();
+            var M3 = modes();
+            float w = M3.Length > 2 ? 400 : 460, hgt = M3.Length > 2 ? 560 : 600, gap = M3.Length > 2 ? 28 : 46;
             float x = 48;
-            foreach (var m in modes)
+            for (int i = 0; i < M3.Length; i++)
             {
-                var id = m.id;
-                var card = UiKit.panel(root, "mode:" + id, m.open ? UiTheme.PANEL : new Color(0.08f, 0.07f, 0.1f, 0.85f), 22);
+                var m = M3[i];
+                Color mc = m.boss ? UiTheme.B : UiTheme.A;
+                var c = new Card { id = m.id };
+                var card = UiKit.panel(root, "mode:" + m.id, UiTheme.PANEL, 22);
                 var crt = (RectTransform)card.transform.parent;
-                crt.place(0, 1, 0, 1, new Vector2(x, -170), new Vector2(370, 400));
-                var disc = UiKit.roundImage(card.transform, "disc", m.open ? UiTheme.A : UiTheme.K3, 70);
-                disc.rectTransform.place(0.5f, 1, 0.5f, 1, new Vector2(0, -34), new Vector2(140, 140));
-                var ic = UiKit.image(disc.transform, "icon", m.open ? UiTheme.ink(UiTheme.A) : UiTheme.MUTED, UiIcons.glyph(m.icon));
-                ic.preserveAspect = true; ic.rectTransform.fill(30, 30, 30, 30);
-                var t = UiKit.title(card.transform, m.label, 36, m.open ? Color.white : UiTheme.MUTED, TextAnchor.MiddleCenter, 2.5f);
-                t.rectTransform.place(0.5f, 1, 0.5f, 0.5f, new Vector2(0, -214), new Vector2(340, 50));
-                var d = UiKit.text(card.transform, m.text, UiTheme.FS_M, m.open ? Color.white : UiTheme.MUTED, TextAnchor.UpperCenter, null, FontStyle.Bold);
-                d.rectTransform.place(0.5f, 1, 0.5f, 1, new Vector2(0, -250), new Vector2(310, 90));
-                if (m.open) UiKit.press(card.gameObject, () => { SetupScreen.mode = id; M.show("setup"); }, "ui_confirm").scaleTarget = crt;
+                crt.place(0, 1, 0, 1, new Vector2(x, -160), new Vector2(w, hgt));
+                crt.localRotation = Quaternion.Euler(0, 0, -(new[] { -1.4f, 0.6f, 1.4f })[Mathf.Min(i, 2)]);
+                c.rt = crt;
+                // ---- art (61 % of the card): stage image, tint, splat, hero, glare
+                var art = UiKit.node("art", card.transform);
+                art.anchorMin = new Vector2(0, 0.39f); art.anchorMax = new Vector2(1, 1); art.offsetMin = new Vector2(6, 0); art.offsetMax = new Vector2(-6, -6);
+                art.gameObject.AddComponent<RectMask2D>();
+                var bg = UiKit.image(art, "bg", Color.Lerp(mc, Color.black, 0.55f)); bg.rectTransform.fill();
+                var img = UiKit.image(art, "img", m.boss ? new Color(0.5f, 0.48f, 0.52f) : new Color(0.82f, 0.82f, 0.82f), UiIcons.stage(m.stage, m.time));
+                img.rectTransform.fill(-20, -20, -20, -20);
+                var tint = UiKit.image(art, "tint", new Color(mc.r, mc.g, mc.b, 0.55f), UiKit.vgradient); tint.rectTransform.fill();
+                var dark = UiKit.image(art, "dark", new Color(0.047f, 0.035f, 0.086f, 0.75f), UiKit.vgradient); dark.rectTransform.place(0, 0, 1, 0, Vector2.zero, Vector2.zero); dark.rectTransform.anchorMax = new Vector2(1, 0.42f); dark.rectTransform.offsetMax = Vector2.zero;
+                var splat = UiKit.image(art, "splat", mc, UiIcons.load($"Icons/modesplat_{Mathf.Min(i, 2)}"));
+                splat.rectTransform.place(0.5f, 0.4f, 0.5f, 0.5f, Vector2.zero, new Vector2(w * 0.72f, w * 0.72f));
+                c.splat = splat.rectTransform;
+                var hero = UiKit.node("hero", art).place(0.5f, 0, 0.5f, 0, new Vector2(0, 16), new Vector2(w * 0.8f, w * 0.3f));
+                if (m.boss)
+                {
+                    var bs = UiIcons.art(hero, "boss_silhouette", G.teamColors[1], G.teamColors[0]); bs.rt.fill(-20, -10, -20, -30);
+                }
                 else
                 {
-                    var soon = UiKit.roundImage(card.transform, "soon", UiTheme.HV, 12);
-                    soon.rectTransform.place(0.5f, 0, 0.5f, 0, new Vector2(0, 26), new Vector2(170, 34));
-                    var st = UiKit.title(soon.transform, "COMING SOON", UiTheme.FS_M, UiTheme.K, TextAnchor.MiddleCenter, 0); st.rectTransform.fill();
-                    UiKit.press(card.gameObject, () => M.toast("Zone Control is coming in a later update"), "ui_error").scaleTarget = crt;
+                    float sq = w * 0.26f;
+                    var a = UiKit.image(hero, "squidA", UiTheme.A, UiIcons.glyph("squid")); a.preserveAspect = true;
+                    a.rectTransform.place(0.5f, 0.5f, 0.5f, 0.5f, new Vector2(-sq * 0.75f, 0), new Vector2(sq, sq)); a.rectTransform.localRotation = Quaternion.Euler(0, 0, 10);
+                    a.gameObject.AddComponent<Shadow>().effectColor = UiTheme.K;
+                    var b = UiKit.image(hero, "squidB", UiTheme.B, UiIcons.glyph("squid")); b.preserveAspect = true;
+                    b.rectTransform.place(0.5f, 0.5f, 0.5f, 0.5f, new Vector2(sq * 0.75f, 0), new Vector2(sq, sq)); b.rectTransform.localRotation = Quaternion.Euler(0, 0, -10); b.rectTransform.localScale = new Vector3(-1, 1, 1);
+                    b.gameObject.AddComponent<Shadow>().effectColor = UiTheme.K;
+                    c.squidA = a.rectTransform; c.squidB = b.rectTransform;
+                    if (m.id == "zones")
+                    {
+                        var zg = UiKit.image(hero, "zone", Color.white, UiIcons.glyph("zone")); zg.preserveAspect = true;
+                        zg.rectTransform.place(0.5f, 0.5f, 0.5f, 0.5f, Vector2.zero, new Vector2(sq * 0.62f, sq * 0.62f));
+                    }
+                    else
+                    {
+                        var vs = UiKit.title(hero, "VS", 44, Color.white, TextAnchor.MiddleCenter, 3f);
+                        vs.rectTransform.place(0.5f, 0.5f, 0.5f, 0.5f, Vector2.zero, new Vector2(100, 60)); vs.rectTransform.localRotation = Quaternion.Euler(0, 0, 8);
+                    }
                 }
-                x += 396;
+                // ---- kicker, tape, blurb, chips
+                var kick = UiKit.roundImage(card.transform, "kicker", UiTheme.K, 8);
+                kick.rectTransform.place(0, 1, 0, 1, new Vector2(18, -18), new Vector2(m.kicker.Length * 12 + 30, 30));
+                var kt = UiKit.text(kick.transform, m.kicker, UiTheme.FS_XS, Color.white, TextAnchor.MiddleCenter, UiTheme.body, FontStyle.Bold); kt.rectTransform.fill(); kt.lineSpacing = 1;
+                var tape = UiKit.image(card.transform, "tape", mc);
+                tape.rectTransform.place(0, 0.39f, 0, 0.5f, new Vector2(12, 4), new Vector2(Mathf.Min(w - 30, m.name.Length * 26 + 50), 50));
+                tape.rectTransform.localRotation = Quaternion.Euler(0, 0, 3);
+                tape.gameObject.AddComponent<Shadow>().effectColor = UiTheme.K;
+                var tt = UiKit.title(tape.transform, m.name, 34, Color.white, TextAnchor.MiddleLeft, 2.5f); tt.rectTransform.fill(16, 0, 8, 0);
+                c.tape = tape.rectTransform;
+                var blurb = UiKit.text(card.transform, m.blurb, UiTheme.FS_S, new Color(1, 1, 1, 0.86f), TextAnchor.UpperLeft, null, FontStyle.Bold);
+                blurb.rectTransform.place(0, 0.39f, 0, 1, new Vector2(20, -38), new Vector2(w - 40, 80));
+                float cx = 18;
+                foreach (var ch in m.chips)
+                {
+                    float cw = ch.text.Length * 10 + 50;
+                    var chip = UiKit.roundImage(card.transform, "chip", new Color(1, 1, 1, 0.1f), 14);
+                    chip.rectTransform.place(0, 0, 0, 0, new Vector2(cx, 18), new Vector2(cw, 32));
+                    var gi = UiKit.image(chip.transform, "g", Color.Lerp(mc, Color.white, 0.35f), UiIcons.glyph(ch.glyph)); gi.preserveAspect = true;
+                    gi.rectTransform.place(0, 0.5f, 0, 0.5f, new Vector2(8, 0), new Vector2(20, 20));
+                    var gt = UiKit.text(chip.transform, ch.text, UiTheme.FS_XS, Color.white, TextAnchor.MiddleLeft, UiTheme.body, FontStyle.Bold);
+                    gt.rectTransform.place(0, 0.5f, 0, 0.5f, new Vector2(34, 0), new Vector2(cw - 38, 28));
+                    cx += cw + 6;
+                }
+                var id = m.id;
+                UiKit.press(card.gameObject, () => pick(c), "ui_confirm").scaleTarget = crt;
+                cards.Add(c);
+                x += w + gap;
             }
         }
+
+        void pick(Card c)
+        {
+            if (picking) return;
+            picking = true;
+            c.pick = 0.0001f;
+            G.audio?.play("splat_small", new AudioOpts { volume = 0.06f / 0.5f });
+            SetupScreen.mode = c.id;
+        }
+
+        public override void onShow() { picking = false; foreach (var c in cards) { c.pick = 0; if (c.rt != null) c.rt.localScale = Vector3.one; } }
+
+        public override void tick(float dt)
+        {
+            t += dt;
+            foreach (var c in cards)
+            {
+                if (c.splat != null) c.splat.localRotation = Quaternion.Euler(0, 0, -t * 6);   // (iw-spin 60 s)
+                float bob = Mathf.Sin(t * Mathf.PI * 2) * 6;
+                if (c.squidA != null) c.squidA.anchoredPosition = new Vector2(c.squidA.anchoredPosition.x, Mathf.Max(0, bob));
+                if (c.squidB != null) c.squidB.anchoredPosition = new Vector2(c.squidB.anchoredPosition.x, Mathf.Max(0, -bob));
+                if (c.pick > 0)
+                {
+                    // iw-mode-pick: .94 → 1.09 → 1 over 0.5 s, then on to the setup
+                    c.pick += dt;
+                    float k = Mathf.Clamp01(c.pick / 0.5f);
+                    float s = k < 0.45f ? Mathf.Lerp(0.94f, 1.09f, k / 0.45f) : Mathf.Lerp(1.09f, 1, (k - 0.45f) / 0.55f);
+                    c.rt.localScale = new Vector3(s, s, 1);
+                    if (c.pick >= 0.26f && picking) { picking = false; M.show("setup"); }
+                }
+            }
+        }
+    }
+
+    // Boss Battle on the mode screen (menus.js MODES boss card)
+    public static class BossOffer
+    {
+        public static bool available = true;
+        public static string blurb = "Everyone's one squad against HULLBREAKER, a giant crab in a rusted container. Sink it before time runs out!";
+        public static System.Func<(string, string)[]> chipsFn;
+        public static (string, string)[] chips() => chipsFn != null ? chipsFn() : new[] { ("users", "SQUAD OF 8"), ("clock", $"{Mathf.RoundToInt((G.settings != null ? G.settings.bossLength : 240) / 60)} MIN"), ("boss", "1 BOSS") };
     }
 }

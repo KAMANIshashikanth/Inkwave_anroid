@@ -7,6 +7,7 @@ namespace Inkwave
 {
     public static class CharacterStyle
     {
+        [Serializable]
         public class Style
         {
             public int hair = -1, skin = -1, outfit = -1, eyes = -1, hat = -1, brows = -1;
@@ -75,6 +76,22 @@ namespace Inkwave
         static int wrap(int v, int n) => ((v % n) + n) % n;
 
         /** Normalise a (possibly partial / out-of-range) style to valid indices; unspecified fields derive from the seed. */
+        // named full looks ("characters") the locker offers one-click (character-style.js PRESETS)
+        public class Preset { public string id, name, blurb; public Style style; }
+        public static readonly Preset[] PRESETS =
+        {
+            new Preset { id = "rookie", name = "Rookie", blurb = "Fresh off the ferry, ringer tee and long tentacles.", style = new Style { hair = 0, skin = 0, outfit = 0, eyes = 0, hat = 0, brows = 0 } },
+            new Preset { id = "dash", name = "Dash", blurb = "Track-top sprinter with a spiky quiff.", style = new Style { hair = 1, skin = 5, outfit = 9, eyes = 1, hat = 0, brows = 1 } },
+            new Preset { id = "pip", name = "Pip", blurb = "Twin tails, breton stripes, always first to the ferry deck.", style = new Style { hair = 2, skin = 4, outfit = 4, eyes = 4, hat = 0, brows = 2 } },
+            new Preset { id = "coral", name = "Coral", blurb = "Dip-dyed and unbothered.", style = new Style { hair = 3, skin = 3, outfit = 7, eyes = 5, hat = 0, brows = 0 } },
+            new Preset { id = "marlo", name = "Marlo", blurb = "Ponytail up, jersey on, game face.", style = new Style { hair = 4, skin = 1, outfit = 8, eyes = 7, hat = 0, brows = 1 } },
+            new Preset { id = "riptide", name = "Riptide", blurb = "Mohawk crest and a splatter tee. Loud.", style = new Style { hair = 5, skin = 7, outfit = 5, eyes = 3, hat = 0, brows = 3 } },
+            new Preset { id = "nori", name = "Nori", blurb = "Low bun under a bucket hat, splat camo, very patient charger main.", style = new Style { hair = 6, skin = 6, outfit = 6, eyes = 2, hat = 3, brows = 3 } },
+            new Preset { id = "suki", name = "Suki", blurb = "Side-swept and too cool for the lobby.", style = new Style { hair = 7, skin = 8, outfit = 1, eyes = 6, hat = 0, brows = 2 } },
+            new Preset { id = "kelp", name = "Kelp", blurb = "Beanie season, all season.", style = new Style { hair = 3, skin = 2, outfit = 2, eyes = 3, hat = 2, brows = 0 } },
+            new Preset { id = "skipper", name = "Skipper", blurb = "Snapback, raglan, harbour regular.", style = new Style { hair = 0, skin = 5, outfit = 3, eyes = 0, hat = 1, brows = 1 } },
+        };
+
         public static Style resolveStyle(Style st, uint seed)
         {
             st ??= new Style();

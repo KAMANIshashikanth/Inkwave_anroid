@@ -12,7 +12,7 @@
 // Events: 'sub:use' { actor, kind }, 'sub:land' { kind, pos, team, radius }, 'sub:lock' { kind, pos, team, actor, target },
 // 'bomb:explode' { actor, pos, team, radius, kind }, 'sub:destroyed' { kind, pos, team }, 'sub:end' { kind, why, team, pos }.
 // The walking model is baked from waddle.js's worldGeo (sub_waddle: worldBody, worldInk, legR / legL, lamp); the sensing
-// circle is Shaders/Fx/SenseRing. Not ported: the online ghosts, the Boss Battle splash (M7), the sounds (M5: by name).
+// circle is Shaders/Fx/SenseRing. Not ported: the online ghosts, the sounds (M5: by name).
 using System.Collections.Generic;
 using Inkwave.World;
 using UnityEngine;
@@ -447,7 +447,7 @@ namespace Inkwave
                 G.projectiles.applyHit(a, e, lerp(s.damageMin, s.damageMax, kk * kk), "waddle");
             }
             G.subs.damageArea(c, s.radius, 60, team);
-            // (Boss Battle splash — M7)
+            G.boss?.splash(a, c, s.radius, s.damageMax, s.damageMin, "waddle");   // Boss Battle
             it.state = "dead";
         }
         // popped by enemy fire / an enemy blast: harmless

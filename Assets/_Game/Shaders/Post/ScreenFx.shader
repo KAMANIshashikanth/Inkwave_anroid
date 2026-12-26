@@ -1,5 +1,5 @@
 // Port of src/fx/screenfx.js's shaders. Pass 0 "Composite" = FRAG: the full-screen screen-FX pass that runs after the
-// grade (linear HDR, before tone mapping) — punch zoom, lens stretch, swim wobble, blast ripple, radial blurs + chromatic
+// grade (linear HDR, before tone mapping; the grade itself is folded in: see grade()) — punch zoom, lens stretch, swim wobble, blast ripple, radial blurs + chromatic
 // split, saturation / desaturation, charger focus tunnel + full-charge ring, speed streaks, swim tint + caustics, low-HP
 // heartbeat vignette, final-seconds urgency, special aura, kill flash, spawn shimmer, blast glow, enemy-ink edge goo,
 // lens ink (the metaball field from pass 1), splatted ink flood with drips + respawn iris, whiteout flash — then three's
@@ -28,6 +28,27 @@ Shader "Hidden/Inkwave/ScreenFx"
             float3 uSpeedTint, uBlastColor, uLensColA, uLensColB, uHoleRim;
             float2 uPunchPos, uBlastPos, uLensTexel;
             float4 uEdgeInk, uAura, uHeart, uUrgency, uSwim, uShimmer, uFlood, uFlash, uKill, uCharge;
+
+            // the theme grade (Grade.shader, World/StageGrade.cs) folded into this pass: while the screen FX run, StageGrade
+            // skips its own pass and copies the grade values here, and every scene tap is graded on read — one full-screen
+            // pass instead of two and no half-float intermediate (the phone pays for every full-screen write + read back).
+            // Blur / chroma taps are averaged raw and graded once at the tap centre (the grade is nearly linear over a tap).
+            float _Sat, _Vib, _Contrast, _Lift, _Exposure, _Vignette;
+            float4 _ShadowTint, _HighTint;
+            float3 grade(float3 c, float2 uv)
+            {
+                c *= _Exposure;
+                float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+                float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+                float chroma = (mx - mn) / max(mx, 1e-4);
+                c = max(lerp(l.xxx, c, _Sat + _Vib * (1.0 - smoothstep(0.1, 0.7, chroma))), 0.0);
+                c = 0.18 * pow(max(c, 1e-6) / 0.18, _Contrast) + _Lift;
+                float lt = smoothstep(0.015, 0.55, l);
+                c *= lerp(1.0, lerp(_ShadowTint.rgb, _HighTint.rgb, lt), 1.0 - 0.85 * smoothstep(0.35, 0.8, chroma));
+                float2 q = (uv - 0.5) * float2(uAspect, 1.0);
+                c *= 1.0 - _Vignette * smoothstep(0.55, 1.25, length(q));
+                return c;   // (the grade's hurt / flash terms are always 0 in the port: the HUD draws the low-health edge)
+            }
 
             float luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
             float hash12(float2 p) { float3 p3 = frac(p.xyx * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return frac((p3.x + p3.y) * p3.z); }
@@ -87,11 +108,12 @@ Shader "Hidden/Inkwave/ScreenFx"
                 base = lerp(base, behind * (0.35 + inkCol * 1.1), (1.0 - thick) * 0.28);
                 return base * (1.0 - fres * 0.45) + spec * 2.4 + spec2 * inkCol * 0.25;
             }
-            float3 scene(float2 uv) { return SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0).rgb; }
-            float3 sceneTap(float2 uv, float2 ca)
+            float3 sceneRaw(float2 uv) { return SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0).rgb; }
+            float3 scene(float2 uv) { return grade(sceneRaw(uv), uv); }   // one graded tap (the refractions)
+            float3 sceneTap(float2 uv, float2 ca)                          // raw: graded by the caller
             {
-                if (uChroma > 0.0005) return float3(scene(uv + ca).r, scene(uv).g, scene(uv - ca).b);
-                return scene(uv);
+                if (uChroma > 0.0005) return float3(sceneRaw(uv + ca).r, sceneRaw(uv).g, sceneRaw(uv - ca).b);
+                return sceneRaw(uv);
             }
             float4 lens(float2 uv) { return SAMPLE_TEXTURE2D_LOD(_LensTex, sampler_LensTex, uv, 0); }
 
@@ -149,6 +171,7 @@ Shader "Hidden/Inkwave/ScreenFx"
                     col /= uTaps;
                 }
                 else col = sceneTap(uv, ca);
+                col = grade(col, uv);
 
                 // ------------------------------------------------ grading-type adjustments
                 float l0 = luma(col);

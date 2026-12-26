@@ -12,7 +12,7 @@
 //   G.subs.clear()
 //
 // Props come from WeaponModel.getSubDef(kind) (origin at the bottom centre, +Y away from the surface, +Z forward).
-// Not ported: the online ghosts (netGhost / netHurt: offline only), the Boss Battle splash (M7).
+// Not ported: the online ghosts (netGhost / netHurt: offline only).
 using System.Collections.Generic;
 using Inkwave.World;
 using UnityEngine;
@@ -652,7 +652,7 @@ namespace Inkwave
                 G.projectiles.applyHit(it.owner, e, lerp(dmgMin, dmgMax, k * k), it.kind);
             }
             damageArea(center, radius, 60, it.team);
-            // (Boss Battle splash — M7)
+            G.boss?.splash(it.owner, center, radius, dmgMax, dmgMin, it.kind);   // Boss Battle
         }
         void pelletBlast(SubItem it, Actor direct, Vector3? at)
         {
@@ -671,7 +671,7 @@ namespace Inkwave
                 G.projectiles.applyHit(it.owner, e, s.splashDamage, "burst");
             }
             damageArea(c, s.radius, 25, it.team);
-            // (Boss Battle splash — M7)
+            G.boss?.splash(it.owner, c, s.radius, s.directDamage, s.splashDamage, "burst");   // Boss Battle
         }
         void paint(SubItem it, Vector3 c, float r)
         {

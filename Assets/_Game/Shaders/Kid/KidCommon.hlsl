@@ -9,7 +9,12 @@ CBUFFER_START(UnityPerMaterial)
     float _Kind, _RimK, _Pattern, _HurtSeed, _Pupil, _EmissiveI, _Rough, _Opacity, _Metal;
     float4 _BaseColor, _Team, _Shirt, _Shorts, _Shoe, _Sole, _Sock, _Strap, _Skin, _Iris, _Iris2;
     float4 _Hurt, _Flash, _Glow, _Look, _Gaze, _Lid, _Mouth, _Mouth2, _Wig, _Rim, _RimL, _Fill, _LodFade, _Emissive, _Coil, _Clock;
+    float _Freckle, _SkinLum; float4 _SSSW, _SSSTint;   // skin (character-mats.js makeSkinMaterial: from the tone)
+    float4x4 _HeadW2L;                                   // eyes: world → the head bone's rest frame (the parallax iris)
 CBUFFER_END
+// face rig constants (Resources/Kid/face.json, set by Game/CharacterGeo.cs): the eye aperture + lid constants, the inverse
+// eye frames, the mouth centre / forward, the iris angular radius
+float4 _EyeAp, _EyeLidK, _MouthC, _MouthF; float4x4 _EyeMi0, _EyeMi1; float _IrisR;
 
 float iwHash(float3 p) { p = frac(p * 0.3183099 + float3(0.1, 0.2, 0.3)); p *= 17.0; return frac(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float iwNoise(float3 x)

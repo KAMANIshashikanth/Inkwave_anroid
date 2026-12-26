@@ -66,12 +66,14 @@ async function renderShot(A, name, seed) {
   return { x, len };
 }
 
-async function renderLoop(A, name) {
+async function renderLoop(A, name, params = null) {
   const d = A.SFX[name];
   const total = LOOP_LEAD + LOOP_LEN + LOOP_XF;
   const ctx = new OfflineAudioContext(1, Math.ceil(SR * total), SR);
   const eng = engine(ctx, A, 4321, true);
-  eng.loop(name, { volume: 1 / (d.gain ?? 0.5), pitch: 1 });
+  const h = eng.loop(name, { volume: 1 / (d.gain ?? 0.5), pitch: 1 });
+  // a loop with extra controls (zone_hum { mode, tension }): set at the start, settled (time constant 0.22 s) by LOOP_LEAD
+  if (params) h.set({ params });
   const buf = await ctx.startRendering();
   const x = buf.getChannelData(0);
   if (bad(x)) throw new Error(`${name}: NaN samples in loop`);
@@ -94,6 +96,16 @@ async function bakeSfx(A, manifest) {
     // (some register lazily: blade-fx.js exports installBladeSounds(), called by the kit on first use)
     try { const mod = await import(`/reference/inkwave/src/game/kits/${m}.js`); for (const [k, fn] of Object.entries(mod)) if (/^install\w*Sounds$/.test(k) && typeof fn === 'function') fn(); } catch (e) { console.error(`kit module ${m}: ${e && e.message || e}`); throw e; }
   }
+  // hud.js registers its "Can't use" bonk when it loads (it imports the boss modules, so its definition is copied here)
+  if (!A.SFX.sub_cantuse) A.SFX.sub_cantuse = {
+    gain: 0.24, max: 1, jitter: 0, reverb: 0.03, minGap: 0.18,
+    build(v, p) {
+      const lp = v.filter('lowpass', 1600, 0.8, v.out);
+      v.tone({ t: 0, f: 622 * p, f1: 587 * p, sw: 0.05, a: 0.003, d: 0.07, peak: 0.45, to: lp });
+      v.tone({ t: 0.08, f: 466 * p, f1: 415 * p, sw: 0.09, a: 0.003, d: 0.13, peak: 0.55, to: lp });
+      v.tone({ t: 0.08, type: 'triangle', f: 233 * p, a: 0.002, d: 0.09, peak: 0.16, to: lp });
+    },
+  };
   const all = [...new Set([...A.SFX_NAMES, ...Object.keys(A.SFX)])];
   const names = all.filter((n) => A.SFX[n] && (!ONLY || ONLY.has(n)));
   console.log(`sfx names: ${A.SFX_NAMES.length} listed + ${all.length - A.SFX_NAMES.length} from kits (baking ${names.length})`);
@@ -135,6 +147,18 @@ async function bakeSfx(A, manifest) {
         clips++;
       }
       manifest.sfx.push(rec);
+      // zone_hum's live controls (mode: neutral / ours / theirs, tension 0..1) as baked loops the runtime crossfades
+      // (Fx/ZoneMarks.cs ZoneSounds): zone_hum_<mode>_<0|1>, levelled with the base loop
+      if (name === 'zone_hum') for (const mode of ['neutral', 'ours', 'theirs']) for (const ten of [0, 1]) {
+        const vt = await renderLoop(A, name, { mode, tension: ten });
+        if (k !== 1) for (let j = 0; j < vt.len; j++) vt.x[j] *= k;
+        const pk = peakOf(vt.x), k2 = pk > 0.97 ? 0.97 / pk : 1;
+        if (k2 !== 1) for (let j = 0; j < vt.len; j++) vt.x[j] *= k2;
+        const vn = `zone_hum_${mode}_${ten}`;
+        await save(`${OUT}/Sfx/${vn}_loop.wav`, wav([vt.x], 0, vt.len));
+        manifest.sfx.push({ ...rec, name: vn, clips: [], loopClip: `${vn}_loop`, level: rec.level / k2, hasBuild: false });
+        clips++;
+      }
     } catch (e) {
       fails++;
       console.error(`FAIL ${name}: ${e && e.message || e}`);
@@ -145,7 +169,7 @@ async function bakeSfx(A, manifest) {
 }
 
 async function bakeMusic(A, M, manifest) {
-  const ids = Object.keys(M.SONGS).filter((id) => !/^boss/.test(id) && (!ONLY || ONLY.has(id)));
+  const ids = Object.keys(M.SONGS).filter((id) => !ONLY || ONLY.has(id));
   console.log(`songs: ${Object.keys(M.SONGS).join(', ')} → baking ${ids.join(', ')}`);
   let fails = 0;
   // songs render in parallel (each OfflineAudioContext renders on its own thread; one song alone runs ~4x slower than

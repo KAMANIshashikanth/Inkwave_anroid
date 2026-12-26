@@ -28,17 +28,9 @@ namespace Inkwave.World
                 // a plain target: the camera colour may be multisampled, but the grade's output needs no MSAA storage
                 desc.msaaSamples = MSAASamples.None; desc.bindTextureMS = false;
                 var dst = rg.CreateTexture(desc);
-                if (sfx != null)
-                {
-                    // screen FX (Fx/ScreenFx.cs): grade into a half-float target without tone mapping, then the screen FX
-                    // composite tone maps at its end
-                    var hd = desc;
-                    hd.name = "_InkwaveGradeHDR";
-                    hd.format = UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat;
-                    var mid = rg.CreateTexture(hd);
-                    rg.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(src, mid, mat, 0), "Inkwave Grade");
-                    rg.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(mid, dst, sfx, 0), "Inkwave ScreenFx");
-                }
+                // screen FX (Fx/ScreenFx.cs): one pass grades every scene tap, applies the screen FX and tone maps at its
+                // end (the grade is folded into Shaders/Post/ScreenFx.shader: no graded half-float intermediate)
+                if (sfx != null) rg.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(src, dst, sfx, 0), "Inkwave Grade + ScreenFx");
                 else rg.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(src, dst, mat, 0), "Inkwave Grade");
                 res.cameraColor = dst;
             }
@@ -128,6 +120,13 @@ namespace Inkwave.World
         public static bool active => pass != null;
         public static Material screenFx;   // Fx/ScreenFx.cs sets it while any screen effect shows (null = idle, no pass)
         static float toneExposure = 1;
+        // the grade values, kept to copy onto the screen FX material (it grades in its own pass while active)
+        static readonly int[] GradeF = { Shader.PropertyToID("_Sat"), Shader.PropertyToID("_Vib"), Shader.PropertyToID("_Contrast"),
+                                         Shader.PropertyToID("_Lift"), Shader.PropertyToID("_Exposure"), Shader.PropertyToID("_Vignette") };
+        static readonly int ID_ShadowTint = Shader.PropertyToID("_ShadowTint"), ID_HighTint = Shader.PropertyToID("_HighTint"),
+            ID_Aspect = Shader.PropertyToID("_Aspect"), ID_ToneExposure = Shader.PropertyToID("uToneExposure");
+        static readonly float[] gradeF = { 1, 0, 1, 0, 1, 0 };
+        static Vector4 shadowTint, highTint;
         public static bool skip;   // the perf bench (Dev/SmokeTest -smoketest-bench): leave the grade + bloom passes out
 
         static readonly float[] DefaultBloom = { 0.28f, 0.45f, 2.4f };   // renderer.js BLOOM
@@ -142,13 +141,14 @@ namespace Inkwave.World
                 mat = new Material(sh) { name = "inkwave-grade" };
             }
             var g = s.grade ?? new StageLoader.GradeJ();
-            mat.SetFloat("_Sat", g.uSat); mat.SetFloat("_Vib", g.uVib); mat.SetFloat("_Contrast", g.uContrast);
-            mat.SetFloat("_Lift", g.uLift); mat.SetFloat("_Exposure", g.uExposure); mat.SetFloat("_Vignette", g.uVignette);
-            mat.SetVector("_ShadowTint", v(g.uShadowTint, new Vector4(0.975f, 0.99f, 1.035f, 0)));
-            mat.SetVector("_HighTint", v(g.uHighTint, new Vector4(1.025f, 1.0f, 0.972f, 0)));
+            gradeF[0] = g.uSat; gradeF[1] = g.uVib; gradeF[2] = g.uContrast; gradeF[3] = g.uLift; gradeF[4] = g.uExposure; gradeF[5] = g.uVignette;
+            for (int i = 0; i < GradeF.Length; i++) mat.SetFloat(GradeF[i], gradeF[i]);
+            shadowTint = v(g.uShadowTint, new Vector4(0.975f, 0.99f, 1.035f, 0));
+            highTint = v(g.uHighTint, new Vector4(1.025f, 1.0f, 0.972f, 0));
+            mat.SetVector(ID_ShadowTint, shadowTint);
+            mat.SetVector(ID_HighTint, highTint);
             mat.SetFloat("_ToneExposure", s.exposure);
             toneExposure = s.exposure;
-            mat.SetFloat("_ToneOn", 1);
             mat.SetFloat("_Hurt", 0); mat.SetFloat("_Flash", 0);
             if (pass == null)
             {
@@ -212,17 +212,25 @@ namespace Inkwave.World
 
         static Vector4 v(float[] a, Vector4 d) => a != null && a.Length >= 3 ? new Vector4(a[0], a[1], a[2], 0) : d;
 
+        public static Camera skipCamera;   // (Game/Showcase.cs)
         static void enqueue(ScriptableRenderContext ctx, Camera cam)
         {
             if (pass == null || (cam.cameraType != CameraType.Game && cam.cameraType != CameraType.SceneView)) return;
             if (MarinaReflection.isReflection(cam)) return;   // the mirror stays linear HDR: the sea composites it before the grade
+            if (cam == skipCamera) return;                    // the showcase studio renders a transparent overlay
             if (skip) return;
             var cd = cam.GetUniversalAdditionalCameraData();
             if (cd == null || cd.scriptableRenderer == null) return;
-            mat.SetFloat("_Aspect", cam.aspect);
+            mat.SetFloat(ID_Aspect, cam.aspect);
             var sfx = screenFx;
-            mat.SetFloat("_ToneOn", sfx != null ? 0 : 1);
-            if (sfx != null) sfx.SetFloat("uToneExposure", toneExposure);
+            if (sfx != null)
+            {
+                // the screen FX pass replaces the grade pass this frame: it grades with the same values
+                for (int i = 0; i < GradeF.Length; i++) sfx.SetFloat(GradeF[i], gradeF[i]);
+                sfx.SetVector(ID_ShadowTint, shadowTint);
+                sfx.SetVector(ID_HighTint, highTint);
+                sfx.SetFloat(ID_ToneExposure, toneExposure);
+            }
             pass.sfx = sfx;
             if (bloomOn) cd.scriptableRenderer.EnqueuePass(bloomPass);
             cd.scriptableRenderer.EnqueuePass(pass);

@@ -31,7 +31,8 @@ namespace Inkwave
     {
         public object actor, attacker, victim, target, match, weapon;
         public float damage, amount, radius, speed, area, need, charge, time, share, len;
-        public bool killed, on, swim, final, moved, helped, launched;
+        public bool killed, on, swim, final, moved, helped, launched, weak, local, blocked, crab;
+        public object boss;   // Boss Battle events: the Boss
         public string weaponId, cause, source, id, phase, kind, state, form, reason, why;
         public int team = -1, n, surface, owner = -1, prev = -1, level, max, hand;
         public Vector3 pos, normal, dir, to, muzzle;

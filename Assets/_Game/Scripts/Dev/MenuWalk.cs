@@ -62,16 +62,20 @@ namespace Inkwave.Dev
             var M = MenuSystem.instance;
             yield return new WaitForSecondsRealtime(1.0f);
             yield return Shot("title");
-            foreach (var s in new[] { "main", "mode", "setup", "loadout" })
+            foreach (var s in new[] { "main", "mode", "setup", "loadout", "locker" })
             {
                 if (s == "setup") SetupScreen.mode = "turf";
                 M.show(s);
-                yield return new WaitForSecondsRealtime(0.6f);
+                // (the showcase kid emerges from the pedestal: give it time to land)
+                yield return new WaitForSecondsRealtime(s == "loadout" || s == "locker" ? 2.0f : 0.6f);
                 yield return Shot(s);
             }
             SetupScreen.mode = "practice"; M.show("setup");
             yield return new WaitForSecondsRealtime(0.6f);
             yield return Shot("setup_practice");
+            SetupScreen.mode = "boss"; M.show("setup");
+            yield return new WaitForSecondsRealtime(0.6f);
+            yield return Shot("setup_boss");
             M.show("settings");
             var st = M.screen("settings") as SettingsScreen;
             for (int i = 0; i < 4; i++)
@@ -120,7 +124,7 @@ namespace Inkwave.Dev
                 if (Time.realtimeSinceStartup - t0 > len + 40) { Log("FAIL: no results screen"); Finish(4); yield break; }
                 yield return null;
             }
-            yield return new WaitForSecondsRealtime(2.2f);
+            yield return new WaitForSecondsRealtime(3.4f);   // (the medals stamp in from 1.0 s, 0.5 s apart)
             yield return Shot("results");
             var r = ResultsScreen.data;
             if (r != null) Log($"result: {(r.won ? "win" : "loss")} {r.coverage.x * 100:0.0}% / {r.coverage.y * 100:0.0}%, xp +{r.xp?.gained ?? 0}, level {G.profile.level}");

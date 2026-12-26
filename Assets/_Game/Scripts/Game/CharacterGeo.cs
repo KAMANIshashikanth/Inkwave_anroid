@@ -80,7 +80,7 @@ namespace Inkwave
             var T = _man.tank;
             sh = new KidShared
             {
-                skin = loadMesh(tier + "/skin", REST),
+                skin = loadMesh(tier + "/skin", REST, true),
                 cloth = loadMesh(tier + "/cloth", REST),
                 eyes = loadMesh(tier + "/eyes", REST),
                 tank = new Tank
@@ -189,7 +189,7 @@ namespace Inkwave
             return r;
         }
 
-        static Mesh loadMesh(string path, Dictionary<string, Vector3> rest) => buildMesh(path, readIWK(path), rest);
+        static Mesh loadMesh(string path, Dictionary<string, Vector3> rest, bool face = false) => buildMesh(path, readIWK(path), rest, false, face);
 
         /** A rigid (unskinned) baked mesh from any Resources folder (weapons: "KidWeapons/"); null when not baked.
          *  readable: keep the CPU copy when a caller reads .vertices (the boomerang's spin-blur disc measures it). */
@@ -199,7 +199,7 @@ namespace Inkwave
             return buildMesh(path, readIWK(path, folder), null, readable);
         }
 
-        static Mesh buildMesh(string name, Raw r, Dictionary<string, Vector3> rest, bool readable = false)
+        static Mesh buildMesh(string name, Raw r, Dictionary<string, Vector3> rest, bool readable = false, bool face = false)
         {
             var m = new Mesh { name = "kid:" + name };
             m.SetVertexBufferParams(r.vc, r.layout);
@@ -238,8 +238,153 @@ namespace Inkwave
                 m.bounds = new Bounds(new Vector3(0, 0.75f, 0), Vector3.one * 2.6f);   // Builder's bounding sphere (0, 0.75, 0) r 1.3
             }
             else m.RecalculateBounds();
+            if (face) addFaceShapes(m, r);
             m.UploadMeshData(!readable);
             return m;
+        }
+
+        // ---- face rig (character-mats.js skin vertex shader → blend shapes) ----------------------------------------
+        // The web deforms the skin mesh before skinning: each lid vertex rotates about its eyeball's axis in eye space by
+        // a = aFace.x · close(upper) − aFace.y · close(lower) (normals too), and the mouth vertices move with uMouth / uMouth2
+        // weighted by |aFace.z|. Unity's vertex shader only sees skinned positions, so the same deformation is baked here as
+        // blend shapes (applied before skinning, like the JS): the lid rotations as 6-frame shapes (the arc sampled, Unity
+        // interpolates the frames), the mouth terms as one-frame shapes — each JS term is linear in its parameter.
+        [Serializable] class FaceRig { public float[] eyeC, eyeM, eyeMi, mouthC, mouthU, mouthF, ap, lid; public float mouthHW, iris; }
+        static FaceRig _face;
+        public static readonly string[] FACE_SHAPES = { "lidUL", "lidUR", "lidLL", "lidLR", "mWidthP", "mWidthN", "mCurveP", "mCurveN", "mSmirkP", "mSmirkN", "mOpen", "mSneer", "mPucker" };
+        const int LID_FRAMES = 6;
+
+        static Vector3 m3(float[] e, int o, Vector3 v) => new Vector3(e[o] * v.x + e[o + 3] * v.y + e[o + 6] * v.z, e[o + 1] * v.x + e[o + 4] * v.y + e[o + 7] * v.z, e[o + 2] * v.x + e[o + 5] * v.y + e[o + 8] * v.z);
+        static Vector3 m3t(float[] e, int o, Vector3 v) => new Vector3(e[o] * v.x + e[o + 1] * v.y + e[o + 2] * v.z, e[o + 3] * v.x + e[o + 4] * v.y + e[o + 5] * v.z, e[o + 6] * v.x + e[o + 7] * v.y + e[o + 8] * v.z);
+
+        static void addFaceShapes(Mesh m, Raw r)
+        {
+            if (_face == null)
+            {
+                var ta = Resources.Load<TextAsset>("Kid/face");
+                if (ta == null) { Debug.LogWarning("[character] Resources/Kid/face.json missing — run Tools/bake/face-rig.mjs (no lid / mouth rig)"); return; }
+                _face = JsonUtility.FromJson<FaceRig>(ta.text);
+                faceGlobals();
+            }
+            // channel offsets in the interleaved vertex
+            int oP = -1, oN = -1, oF = -1, ofs = 0;
+            foreach (var a in r.layout)
+            {
+                int sz = a.format == VertexAttributeFormat.Float32 ? 4 : a.format == VertexAttributeFormat.Float16 ? 2 : 1;
+                if (a.attribute == VertexAttribute.Position) oP = ofs;
+                else if (a.attribute == VertexAttribute.Normal) oN = ofs;
+                else if (a.attribute == VertexAttribute.TexCoord4) oF = ofs;
+                ofs += sz * a.dimension;
+            }
+            if (oP < 0 || oN < 0 || oF < 0) return;
+            int n = r.vc; var d = r.data;
+            float H(int o) => Mathf.HalfToFloat(BitConverter.ToUInt16(d, o));
+            var P = new Vector3[n]; var N = new Vector3[n]; var Fw = new Vector4[n];
+            for (int i = 0; i < n; i++)
+            {
+                int b = r.vOfs + i * r.stride;
+                P[i] = new Vector3(BitConverter.ToSingle(d, b + oP), BitConverter.ToSingle(d, b + oP + 4), BitConverter.ToSingle(d, b + oP + 8));
+                N[i] = new Vector3(H(b + oN), H(b + oN + 2), H(b + oN + 4));
+                Fw[i] = new Vector4(H(b + oF), H(b + oF + 2), H(b + oF + 4), H(b + oF + 6));
+            }
+            var F = _face;
+            var dv = new Vector3[n]; var dn = new Vector3[n];
+            // lids: (side, upper) → rotation a = ±w · c over LID_FRAMES frames
+            for (int k = 0; k < 4; k++)
+            {
+                int si = k & 1; bool upper = k < 2;
+                Vector3 C = new Vector3(F.eyeC[si * 3], F.eyeC[si * 3 + 1], F.eyeC[si * 3 + 2]);
+                bool any = false;
+                for (int i = 0; i < n && !any; i++) any = (P[i].x >= 0 ? 0 : 1) == si && (upper ? Fw[i].x : Fw[i].y) > 1e-4f;
+                if (!any) continue;
+                for (int f = 1; f <= LID_FRAMES; f++)
+                {
+                    float c = f / (float)LID_FRAMES;
+                    for (int i = 0; i < n; i++)
+                    {
+                        dv[i] = Vector3.zero; dn[i] = Vector3.zero;
+                        if ((P[i].x >= 0 ? 0 : 1) != si) continue;
+                        float w = upper ? Fw[i].x : Fw[i].y;
+                        if (w <= 1e-4f) continue;
+                        float a = upper ? w * c : -w * c, ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                        var s = m3(F.eyeMi, si * 9, P[i] - C);
+                        var p2 = C + m3(F.eyeM, si * 9, new Vector3(s.x, ca * s.y - sa * s.z, sa * s.y + ca * s.z));
+                        dv[i] = p2 - P[i];
+                        var nu = m3t(F.eyeM, si * 9, N[i]);
+                        var n2 = m3t(F.eyeMi, si * 9, new Vector3(nu.x, ca * nu.y - sa * nu.z, sa * nu.y + ca * nu.z)).normalized;
+                        dn[i] = n2 - N[i];
+                    }
+                    m.AddBlendShapeFrame(FACE_SHAPES[k], c * 100, dv, dn, null);
+                }
+            }
+            // mouth: |aFace.z| weight (+ = upper lip), the frame of character-face.js MF
+            Vector3 MC = new Vector3(F.mouthC[0], F.mouthC[1], F.mouthC[2]), MU = new Vector3(F.mouthU[0], F.mouthU[1], F.mouthU[2]), MFw = new Vector3(F.mouthF[0], F.mouthF[1], F.mouthF[2]);
+            var shapes = new Vector3[9][];
+            for (int s = 0; s < 9; s++) shapes[s] = new Vector3[n];
+            bool mouth = false;
+            for (int i = 0; i < n; i++)
+            {
+                float az = Fw[i].z;
+                if (Mathf.Abs(az) <= 1e-4f) continue;
+                mouth = true;
+                float w = Mathf.Abs(az), up = az > 0 ? 1 : 0;
+                var dd = P[i] - MC;
+                float mx = dd.x, my = Vector3.Dot(dd, MU);
+                float xn = Mathf.Clamp(mx / F.mouthHW, -1.35f, 1.35f), xw = Mathf.Min(xn * xn, 1.3f);
+                float band = Mathf.Exp(-my * my / 1.6e-4f);
+                float inner = Mathf.Max(0, 1 - xw);
+                shapes[0][i] = new Vector3(mx * 0.75f, 0, 0) * w;                                                      // width > 1
+                shapes[1][i] = -shapes[0][i];                                                                          // width < 1
+                shapes[2][i] = (MU * (0.0062f * xw * Mathf.Lerp(0.4f, 1, band)) - MFw * (0.0017f * xw * band)) * w;   // smile (+ corners dig in)
+                shapes[3][i] = -MU * (0.0062f * xw * Mathf.Lerp(0.4f, 1, band)) * w;                                   // frown
+                shapes[4][i] = MU * (mx * 0.45f) * w;                                                                  // smirk +
+                shapes[5][i] = -shapes[4][i];                                                                          // smirk −
+                shapes[6][i] = (new Vector3(mx * 0.2f, 0, 0) + MU * (up * 0.0024f * inner * band)) * w;               // open: a wider D, upper lip lifts
+                float ss = Mathf.Clamp01((xn - 0.1f) / 0.7f); ss = ss * ss * (3 - 2 * ss);
+                shapes[7][i] = MU * (up * 0.003f * ss * band) * w;                                                    // sneer (left side)
+                shapes[8][i] = (new Vector3(-0.3f * mx, 0, 0) + MFw * (0.005f * inner * band)) * w;                   // pucker
+            }
+            if (mouth) for (int s = 0; s < 9; s++) m.AddBlendShapeFrame(FACE_SHAPES[4 + s], 100, shapes[s], null, null);
+        }
+
+        // the eye / mouth constants the skin + eye shaders read (character-mats.js faceUniforms)
+        static void faceGlobals()
+        {
+            var F = _face;
+            Matrix4x4 m3x(float[] e, int o)
+            {
+                var M = Matrix4x4.identity;   // three Matrix3 elements are column-major
+                M.SetRow(0, new Vector4(e[o], e[o + 3], e[o + 6], 0)); M.SetRow(1, new Vector4(e[o + 1], e[o + 4], e[o + 7], 0)); M.SetRow(2, new Vector4(e[o + 2], e[o + 5], e[o + 8], 0));
+                return M;
+            }
+            if (F.ap != null && F.ap.Length >= 4) Shader.SetGlobalVector("_EyeAp", new Vector4(F.ap[0], F.ap[1], F.ap[2], F.ap[3]));
+            if (F.lid != null && F.lid.Length >= 4) Shader.SetGlobalVector("_EyeLidK", new Vector4(F.lid[0], F.lid[1], F.lid[2], F.lid[3]));
+            Shader.SetGlobalVector("_MouthC", new Vector4(F.mouthC[0], F.mouthC[1], F.mouthC[2], 0));
+            Shader.SetGlobalVector("_MouthF", new Vector4(F.mouthF[0], F.mouthF[1], F.mouthF[2], 0));
+            Shader.SetGlobalMatrix("_EyeMi0", m3x(F.eyeMi, 0)); Shader.SetGlobalMatrix("_EyeMi1", m3x(F.eyeMi, 9));
+            Shader.SetGlobalFloat("_IrisR", F.iris > 0 ? F.iris : 0.37f);
+        }
+
+        /** Blend shape weights (0..100+) of the face rig for the skin renderer, from the face uniforms (character-mats.js):
+         *  lid = closure (upper L, upper R, lower L, lower R), mouth = (curve, width, open, smirk), mouth2 = (smile, sneer, pucker, blush). */
+        public static void setFaceWeights(SkinnedMeshRenderer r, int[] ids, Vector4 lid, Vector4 mouth, Vector4 mouth2)
+        {
+            if (r == null || ids == null) return;
+            float curve = Mathf.Clamp(mouth.x, -1.3f, 1.3f), width = Mathf.Clamp(mouth.y, 0.2f, 1.5f), open = Mathf.Clamp01(mouth.z), smirk = mouth.w;
+            float pucker = Mathf.Clamp01(mouth2.z) + (curve <= -0.6f ? Mathf.Clamp((0.8f - width) * 1.2f, 0, 0.6f) : 0);
+            void W(int k, float v) { if (ids[k] >= 0) r.SetBlendShapeWeight(ids[k], v * 100); }
+            W(0, Mathf.Clamp01(lid.x)); W(1, Mathf.Clamp01(lid.y)); W(2, Mathf.Clamp01(lid.z)); W(3, Mathf.Clamp01(lid.w));
+            W(4, Mathf.Max(0, width - 1)); W(5, Mathf.Max(0, 1 - width));
+            W(6, Mathf.Max(0, curve)); W(7, Mathf.Max(0, -curve));
+            W(8, Mathf.Max(0, smirk)); W(9, Mathf.Max(0, -smirk));
+            W(10, open); W(11, Mathf.Clamp01(mouth2.y)); W(12, pucker);
+        }
+        public static int[] faceShapeIds(Mesh m)
+        {
+            if (m == null || m.blendShapeCount == 0) return null;
+            var ids = new int[FACE_SHAPES.Length];
+            for (int k = 0; k < ids.Length; k++) ids[k] = m.GetBlendShapeIndex(FACE_SHAPES[k]);
+            return ids;
         }
     }
 }

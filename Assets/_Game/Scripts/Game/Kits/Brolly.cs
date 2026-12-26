@@ -15,8 +15,7 @@
 //   blast for them: every bomb emits bomb:explode just before its damage loop, so the kit gives the players it covers
 //   a one-frame guard (invuln) for that loop (there is no per-player damage-filter hook for kits).
 // Runner state lives in runner.kit (a BrollyState); the HUD reticle reads hp / hpMax / state / open / launchK /
-//   regrowK straight off it. Not ported: the online ghosts (netState / netApply / ghost), the Boss Battle pellet
-//   scoring (M7), the procedural sounds (M5: the names are played through G.audio).
+//   regrowK straight off it. Not ported: the online ghosts (netState / netApply / ghost), the procedural sounds (M5: the names are played through G.audio).
 using System.Collections.Generic;
 using Inkwave.World;
 using UnityEngine;
@@ -410,7 +409,7 @@ namespace Inkwave
         }
 
         // ------------------------------------------------------------------------------------------ per-frame (world)
-        class Pend { public Actor owner, victim; public float dmg, at; public int n; }
+        class Pend { public Actor owner, victim; public float dmg, at; public int n; public object boss; public Vector3 point; }
         static readonly Dictionary<int, Pend> PEND = new Dictionary<int, Pend>();
         static readonly HashSet<Projectile> LIVE = new HashSet<Projectile>();
         static readonly List<int> _done = new List<int>();
@@ -477,7 +476,20 @@ namespace Inkwave
                 var e = PELLETS[i]; var p = e.p;
                 if (p._bid != e.id || !LIVE.Contains(p)) { PELLETS[i] = PELLETS[PELLETS.Count - 1]; PELLETS.RemoveAt(PELLETS.Count - 1); continue; }
                 Vector3 nx = predict(p, dt);
-                // (Boss Battle: pellets into HULLBREAKER / a crablet add up per blast the same way — M7)
+                // Boss Battle: pellets into HULLBREAKER / a crablet add up per blast the same way (one hit; the core pass ends
+                // the pellet there)
+                if (G.boss != null)
+                {
+                    var bh = G.boss.segHit(p.pos, nx, p.size);
+                    if (bh != null)
+                    {
+                        int bkey = e.blast * 64 + 63;
+                        if (!PEND.TryGetValue(bkey, out var brec)) PEND[bkey] = brec = new Pend { owner = e.owner, boss = bh.target, point = bh.point, at = G.time + MERGE };
+                        brec.dmg += pelletDamage(Vector3.Distance(p.start, bh.point)); brec.n++;
+                        p._bid = -p._bid;
+                        continue;
+                    }
+                }
                 foreach (var v in G.actors)
                 {
                     if (v.team == p.team || !v.alive) continue;
@@ -503,7 +515,7 @@ namespace Inkwave
                 foreach (int key in _done)
                 {
                     var rec = PEND[key]; PEND.Remove(key);
-                    PJ.applyHit(rec.owner, rec.victim, rec.dmg, "brolly");
+                    if (rec.boss != null) G.boss?.hit(rec.owner, rec.dmg, rec.boss, "brolly", rec.point); else PJ.applyHit(rec.owner, rec.victim, rec.dmg, "brolly");
                 }
             }
             snapShields();

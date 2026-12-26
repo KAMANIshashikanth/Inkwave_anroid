@@ -12,7 +12,7 @@
 // lands after that, and on walls the lower edge sags into drips that keep running for 1.5–3 s. Each splat also sends
 // a ripple across the ink surface (ripple — also used by footsteps / dives / landings).
 //
-// Not ported yet: region floods (Zone Control, M7).
+// Region floods (Zone Control): PaintSystem.Flood.cs.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -32,7 +32,7 @@ namespace Inkwave.World
 
     public class RegionStats { public float own, enemy, empty; public int n; }
 
-    public class PaintSystem
+    public partial class PaintSystem
     {
         const int MAX_QUADS = 6000;
         public const int RIP_N = 24;
@@ -228,6 +228,7 @@ namespace Inkwave.World
             Array.Clear(grid, 0, grid.Length);
             counts[0] = counts[1] = 0;
             quads = 0;
+            floods.Clear();
             growing.Clear();
             for (int i = 0; i < RIP_N; i++) { rip[i] = new Vector4(0, -999, 0, -99); ripP[i] = new Vector4(0, 0.2f, 1, 0.01f); _ripS[i] = 0; }
             _dryAcc = 0;
@@ -511,14 +512,16 @@ namespace Inkwave.World
                 dryValue = k / 255f;
                 dryNow = true;
             }
+            flushDt = dt;
             drawQuads();
             dryNow = false;
         }
+        float flushDt;
 
         void drawQuads()
         {
             bool mipsDue = mipsDirty && frame - mipFrame >= MIP_FRAMES;
-            if (quads == 0 && !dryNow && !mipsDue) return;
+            if (quads == 0 && !dryNow && !mipsDue && floods.Count == 0) return;
             cmd.Clear();
             cmd.SetRenderTarget(texture);
             if (dryNow)
@@ -533,6 +536,7 @@ namespace Inkwave.World
                 quadMesh.SetSubMesh(0, new SubMeshDescriptor(0, quads * 6), F);
                 cmd.DrawMesh(quadMesh, Matrix4x4.identity, mat, 0, 0);
             }
+            floodStep(flushDt, cmd);   // (after the splats: a front runs over whatever was there)
             if (quads > 0 || dryNow) mipsDirty = true;
             if (mipsDirty && (dryNow || frame - mipFrame >= MIP_FRAMES))
             {
@@ -611,6 +615,7 @@ namespace Inkwave.World
         {
             if (texture != null) texture.Release();
             cmd?.Release();
+            floodClear();
             Ctx.destroy(quadMesh);
             Ctx.destroy(dryMesh);
             Ctx.destroy(mat);

@@ -364,8 +364,12 @@ namespace Inkwave
             // pupils; mouth extras (sneer, pucker, blush)
             float vg = F.verge * (A.on ? 1 : 0), ex2 = 0.9f * gzx - lx * 1.25f, ey2 = 0.9f * gzy - ly * 1.25f;
             float lo = clamp(0.4f * sqz + 0.22f * F.smile, 0, 0.6f);
-            mats.setFace(mouth, new Vector2(lx, ly), new Vector4(ex2 - vg, ey2, ex2 + vg, ey2), new Vector4(clamp((1 - open) / 0.93f, 0, 1), clamp((1 - openR) / 0.93f, 0, 1), lo, lo), P[PUPIL],
-                new Vector4(F.smile, clamp(P[SNEER], 0, 1), clamp(P[PUCKER], 0, 1), clamp(P[BLUSH], 0, 1)));
+            var lidV = new Vector4(clamp((1 - open) / 0.93f, 0, 1), clamp((1 - openR) / 0.93f, 0, 1), lo, lo);
+            var mouth2 = new Vector4(F.smile, clamp(P[SNEER], 0, 1), clamp(P[PUCKER], 0, 1), clamp(P[BLUSH], 0, 1));
+            mats.setFace(mouth, new Vector2(lx, ly), new Vector4(ex2 - vg, ey2, ex2 + vg, ey2), lidV, P[PUPIL], mouth2);
+            mats.setHead(B["head"].worldToLocalMatrix);
+            // the lids slide over the balls and the mouth deforms (the skin vertex shader of character-mats.js, as blend shapes)
+            for (int ti = 0; ti < 3; ti++) { var X = lodSets[ti]; if (X != null && X.faceIds != null && X.meshes.TryGetValue("skin", out var sr) && sr.enabled) CharacterGeo.setFaceWeights(sr, X.faceIds, lidV, mouth, mouth2); }
             // ---- face channels: what the face rig / shaders can hook
             F.blinkL = blinkL; F.blinkR = Mathf.Max(blinkR, clamp(P[WINK], 0, 1)); F.lidL = 1 - open / Mathf.Max(0.07f, P[EYE]); F.lidR = 1 - openR / Mathf.Max(0.07f, P[EYE]);
             F.squintL = F.squintR = sqz; F.gazeX = gzx; F.gazeY = gzy; F.pupil = P[PUPIL];

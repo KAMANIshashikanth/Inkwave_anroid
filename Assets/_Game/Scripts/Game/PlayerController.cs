@@ -14,6 +14,9 @@ using static Inkwave.Ctx;
 
 namespace Inkwave
 {
+    /** a Super Jump planned on the map while splatted: { kind 'ally' | 'beacon', target, name } */
+    public class JumpPlan { public string kind, name; public object target; }
+
     public class PlayerController
     {
         const float DEG = Mathf.PI / 180;
@@ -26,6 +29,7 @@ namespace Inkwave
         readonly InputState input;
         public bool mapHeld, enabled = true, inRange;
         public Actor onTarget;
+        public bool onBoss;   // Boss Battle: the crosshair is on HULLBREAKER (the reticle lights up as for an enemy)
         Vector2 padLook;
         float edgeT;
         readonly InputState.StickOut _stick = new InputState.StickOut();
@@ -45,10 +49,12 @@ namespace Inkwave
             {
                 it.move = Vector3.zero; it.fire = it.jump = it.squid = it.sub = it.special = false;
                 assist.has = false;
-                // splatted in a live round: the map still opens (super jump planning arrives with the full HUD, M6)
+                // splatted in a live round: the map still opens to PLAN the Super Jump taken on respawn
                 var m = G.match;
                 bool planning = m != null && !a.alive && m.state == "playing" && !m.paused;
                 mapHeld = planning && (inp.down("Tab") || inp.down("KeyM") || inp.padButton(8) || inp.touch.map);
+                if (planning) { checkQueue(); if (mapHeld) mapKeys(true); }
+                else if (m == null || m.state != "playing") jumpQueue = null;
                 return;
             }
             bool usingPad = inp.pad != null && inp.lastDevice == "pad";
@@ -138,24 +144,30 @@ namespace Inkwave
             it.sub = inp.mouse.right || inp.down("KeyE") || inp.padButton(5);
             it.special = inp.down("KeyF") || inp.down("KeyQ") || inp.padButton(3) || inp.padButton(11) || inp.touchHeld("special");
             mapHeld = inp.down("Tab") || inp.down("KeyM") || inp.padButton(8) || touch.map;
+            // "Yeah!" (C / d-pad left; the touch YEAH button sends C): cheers a teammate's Cheer Orb on
+            if (inp.wasPressed("KeyC") || (!mapHeld && inp.padPressed.Contains(12))) it.cheer = true;
             // the map is a targeting UI (picking a teammate super jumps) — never fire or throw through it
             if (mapHeld) { it.fire = false; it.sub = false; }
             // super jump: while the map is open, 1-3 (or d-pad left/up/right) jumps to that teammate, 4 / d-pad down to spawn
-            if (mapHeld && a.canSuperJump()) mapKeys();
+            if (mapHeld && a.canSuperJump()) mapKeys(false);
 
             // ---- aim point from the camera centre ray
             computeAim();
         }
 
         readonly System.Collections.Generic.List<SubItem> _beacons = new System.Collections.Generic.List<SubItem>();
-        void mapKeys()
+        // TAB-map number keys / d-pad: 1–3 teammates, 4 base, 5–9 + 0 team jump beacons (oldest first, as the map lists
+        // them). Alive: jump now. Splatted (queue = true): plan the jump for the respawn instead — it never launches early.
+        void mapKeys(bool queue)
         {
             var inp = input;
             var allies = G.actors.Where(o => o.team == a.team && o != a).ToList();
-            void pick(string kind, Actor target)
+            void pick(string kind, object target)
             {
-                if (kind == "ally") { if (target != null && target.alive && target.superJumpState == null) a.superJump(target); }
+                if (queue) { queueJump(kind, target); return; }
+                if (kind == "ally") { if (target is Actor t && t.alive && t.superJumpState == null) a.superJump(t); }
                 else if (kind == "base") a.superJump(G.level.spawnPads[a.team]);
+                else if (target is SubItem b) G.subs.jumpToBeacon(a, b);
             }
             if (inp.wasPressed("Digit1") || inp.padPressed.Contains(14)) pick("ally", allies.ElementAtOrDefault(0));
             if (inp.wasPressed("Digit2") || inp.padPressed.Contains(12)) pick("ally", allies.ElementAtOrDefault(1));
@@ -165,8 +177,64 @@ namespace Inkwave
             if (G.subs != null)
             {
                 var bs = G.subs.beaconsFor(a.team, _beacons); bs.Sort((x, y) => x.born.CompareTo(y.born));
-                for (int k = 0; k < Mathf.Min(6, bs.Count); k++) if (inp.wasPressed("Digit" + ((k + 5) % 10))) G.subs.jumpToBeacon(a, bs[k]);
+                for (int k = 0; k < Mathf.Min(6, bs.Count); k++) if (inp.wasPressed("Digit" + ((k + 5) % 10))) pick("beacon", bs[k]);
             }
+        }
+
+        // ---- Super Jump planned while splatted (player.js queueJump / _checkQueue / launchQueuedJump) ----------------
+        public JumpPlan jumpQueue;
+
+        /** Queue (or change) the jump for the respawn. 'base' clears the plan (you drop in at base anyway). A splatted
+         *  teammate can't be picked; one mid Super Jump can. Returns true when the pick was taken. Never jumps. */
+        public bool queueJump(string kind, object target)
+        {
+            if (a.alive) return false;
+            JumpPlan q = null;
+            if (kind == "ally") { if (target is Actor t && t.team == a.team && t != a && t.alive) q = new JumpPlan { kind = kind, target = t, name = t.name }; }
+            else if (kind == "beacon") { if (target is SubItem b && b.state == "beacon" && b.team == a.team) q = new JumpPlan { kind = kind, target = b, name = b.owner == a ? "Your beacon" : $"{b.owner?.name ?? "Team"}'s beacon" }; }
+            if (kind == "base")
+            {
+                bool had = jumpQueue != null;
+                jumpQueue = null;
+                G.audio?.play(had ? "ui_back" : "ui_click", new AudioOpts { volume = 0.5f });
+                return true;
+            }
+            if (q == null) { G.audio?.play("ui_error", new AudioOpts { volume = 0.5f }); return false; }
+            bool same = jumpQueue != null && jumpQueue.target == q.target;
+            jumpQueue = q;
+            G.audio?.play("ui_confirm", new AudioOpts { volume = same ? 0.35f : 0.6f });
+            return true;
+        }
+
+        static string queueGone(JumpPlan q)
+        {
+            if (q == null) return null;
+            if (q.kind == "ally") return q.target is Actor t && t.alive ? null : $"{q.name} was splatted";
+            if (q.kind == "beacon") return q.target is SubItem b && b.state == "beacon" ? null : "The jump beacon is gone";
+            return null;
+        }
+
+        // while splatted: a planned target that goes down is dropped straight away (so you can pick again)
+        void checkQueue()
+        {
+            string why = queueGone(jumpQueue);
+            if (why == null) return;
+            jumpQueue = null;
+            G.hud?.jumpNote($"{why} — Super Jump cancelled");
+            G.audio?.play("ui_error", new AudioOpts { volume = 0.45f });
+        }
+
+        /** On respawn: launch the planned jump through the normal Super Jump. A target that's gone cancels it. */
+        public bool launchQueuedJump()
+        {
+            var q = jumpQueue;
+            if (q == null || !a.alive) return false;
+            jumpQueue = null;
+            string why = queueGone(q);
+            bool ok = false;
+            if (why == null) ok = q.kind == "beacon" ? (G.subs?.jumpToBeacon(a, (SubItem)q.target) ?? false) : a.superJump(q.target);
+            if (!ok) { G.hud?.jumpNote($"{why ?? "Can’t Super Jump right now"} — Super Jump cancelled"); G.audio?.play("ui_error", new AudioOpts { volume = 0.45f }); }
+            return ok;
         }
 
         // Best enemy near the crosshair for aim assist (angular cone scaled so it covers ~a body width at any range).
@@ -229,6 +297,13 @@ namespace Inkwave
                     float d = t * reach;
                     if (d < best) { best = d; onTarget = e; }
                 }
+            }
+            // boss mode: the crosshair stops on HULLBREAKER's shell (lobs land on it, the reticle lights up)
+            onBoss = false;
+            if (G.boss != null)
+            {
+                float bd = G.boss.rayDist(start, fwd, best);
+                if (bd > 0 && bd < best) { onTarget = null; onBoss = true; a.aimPoint = start + fwd * bd; }
             }
             if (onTarget != null)
             {

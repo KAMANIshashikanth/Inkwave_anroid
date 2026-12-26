@@ -8,7 +8,7 @@
 // sustained fire, recovers when you let go). Hit tests use the victim's visual (smoothed) body.
 //
 // Not ported: upstream's legacy dualies / slosher / splatling (config.js WEAPON_SUCCESSOR maps them to twins / bucket /
-// spinner and no menu offers them), the online ghosts (src/net) and the Boss Battle hooks (M7). Kit weapons
+// spinner and no menu offers them), the online ghosts (src/net). Kit weapons
 // (kits/*.js) plug in through Kits.MAIN; the subs.js / specials.js hooks are marked where those modules attach.
 using System.Collections.Generic;
 using Inkwave.World;
@@ -302,7 +302,16 @@ namespace Inkwave
                     if (G.time - last > 0.5f) { rollHits[e] = G.time; G.projectiles.applyHit(a, e, w.rollDamage, "roller"); }
                 }
             }
-            // (Boss Battle: the drum crushes into HULLBREAKER's claws / belly — M7)
+            // boss mode: the drum crushes into HULLBREAKER's claws / belly and flattens crablets
+            if (G.boss != null && hs > 1.0f)
+            {
+                var bh = G.boss.rollHit(a.pos, fx, fz, w.rollWidth);
+                if (bh != null)
+                {
+                    object key = bh.boss ? (object)G.boss : bh.crab;
+                    if (G.time - (rollHits.TryGetValue(key, out var bl) ? bl : -9) > 0.5f) { rollHits[key] = G.time; G.boss.hit(a, w.rollDamage, bh.target, "roller", bh.point); }
+                }
+            }
             if (moved < 0.28f) return;
             lastRollPos = a.pos;
             a.ink = Mathf.Max(0, a.ink - w.rollInkPerMeter * moved);
@@ -518,7 +527,16 @@ namespace Inkwave
                     if (G.time - last > w.brushHitCd) { rollHits[e] = G.time; G.projectiles.applyHit(a, e, w.brushDamage, "brush"); }
                 }
             }
-            // (Boss Battle: the bristles drag across HULLBREAKER's claws / belly — M7)
+            // Boss Battle: the bristles drag across HULLBREAKER's claws / belly or a crablet (like the roller's drum)
+            if (G.boss != null)
+            {
+                var bh = G.boss.rollHit(a.pos, fx, fz, w.brushWidth);
+                if (bh != null)
+                {
+                    object key = bh.boss ? (object)G.boss : bh.crab;
+                    if (G.time - (rollHits.TryGetValue(key, out var bl) ? bl : -9) > w.brushHitCd) { rollHits[key] = G.time; G.boss.hit(a, w.brushDamage, bh.target, "brush", bh.point); }
+                }
+            }
             float moved = Vector3.Distance(a.pos, lastRollPos);
             if (moved < 0.22f) return;
             lastRollPos = a.pos;
@@ -539,7 +557,7 @@ namespace Inkwave
         public float age, life, straight, radius, damage, dmgFar, size, trail, trailEvery, trailRadius, grav, drag, seed, delay;
         public bool sp, spSet;
         // bucket: one throw (volley) lands one hit per victim; full damage at any range, less on targets below you
-        public HashSet<Actor> volley;
+        public HashSet<object> volley;   // (Actors; in Boss Battle also the boss / a crablet)
         public float belowFalloff, belowFalloffMax;
         public BurstSpec burst;   // fireCustom blasts: their own mid-air burst
         // look (visual only): head radius, tail length (base + speed gain, in radii), wobble, nose flatten, satellites
@@ -993,6 +1011,13 @@ namespace Inkwave
                     if (victim == null || d < victimD) { victim = e; victimD = d; }
                 }
             }
+            // boss mode: the beam stops on the boss (or a crablet) when that's nearer than any squidkid
+            bool bossHit = false;
+            if (G.boss != null)
+            {
+                var bh = G.boss.segHit(m, m + dir * len, 0.1f);
+                if (bh != null && (victim == null || bh.dist < victimD)) { victim = null; len = bh.dist; bossHit = true; wallHit = false; G.boss.hit(a, dmg, bh.target, "charger", bh.point); }
+            }
             if (victim != null) { len = victimD; applyHit(a, victim, dmg, "charger"); }
             // paint along the line (projected to the ground)
             float area = 0;
@@ -1042,7 +1067,7 @@ namespace Inkwave
             lobAim(m, ref dir, a.aimPoint, w.throwSpeed, w.gravity, w.drag, w.reach);
             float hd = Mathf.Sqrt(dir.x * dir.x + dir.z * dir.z); if (hd == 0) hd = 1;
             float pitch = Mathf.Atan2(dir.y, hd);
-            var volley = new HashSet<Actor>();
+            var volley = new HashSet<object>();
             for (int i = 0; i < w.blobs; i++)
             {
                 float sp = w.throwSpeed * (1 - i * 0.075f), side = (random() - 0.5f) * 0.05f, pi = pitch + (random() - 0.5f) * 0.04f;
@@ -1268,6 +1293,7 @@ namespace Inkwave
                 float k = 1 - clamp((d - 0.8f) / (s.radius - 0.8f), 0, 1);
                 applyHit(b.owner, e, lerp(s.damageMin, s.damageMax, k * k), "bomb");
             }
+            G.boss?.splash(b.owner, c, s.radius, s.damageMax, s.damageMin, "bomb");
         }
 
         void spawnCloud(Bomb b)
@@ -1382,6 +1408,12 @@ namespace Inkwave
             // enemy ink curtains, devices (sprinklers, beacons) and canopies catch shots; so do special objects (bubbles, tanks)
             if (!dead && G.subs.blockShot(p.prev, p.pos, p.team, p.damage > 0 ? p.damage : 10)) dead = true;
             if (!dead && G.specials != null && G.specials.shotHit(p.prev, p.pos, p.team, p.damage > 0 ? p.damage : 10, p.owner)) dead = true;
+            // boss mode: HULLBREAKER's hit spheres and its crablets
+            if (!dead && G.boss != null)
+            {
+                var bh = G.boss.segHit(p.prev, p.pos, p.size * 0.6f);
+                if (bh != null) { bossImpact(p, bh); dead = true; }
+            }
             // world
             if (!dead)
             {
@@ -1408,6 +1440,25 @@ namespace Inkwave
             return dead;
         }
 
+        // a blob / drop / blast connecting with the boss or a crablet (bh from boss.segHit)
+        readonly Dictionary<Actor, float> flickBossT = new Dictionary<Actor, float>();
+        void bossImpact(Projectile p, Boss.BossHitInfo bh)
+        {
+            Vector3 at = bh.point; object target = bh.target;
+            object key = bh.crab != null ? (object)bh.crab : G.boss;   // one hit per volley per body
+            float dmg = p.damage;
+            if (p.type == "drop") dmg = lerp(p.damage, p.dmgFar, clamp(Vector3.Distance(p.start, at) / 7, 0, 1));
+            if (p.volley != null) { if (p.volley.Contains(key)) dmg = 0; else p.volley.Add(key); }
+            // a roller flick is one sheet of ink: against a body this size every drop would land, so only the first counts
+            // in full and the rest chip
+            if (p.type == "drop" && p.owner != null) { float t = flickBossT.TryGetValue(p.owner, out var ft) ? ft : -9; if (G.time - t < 0.3f) dmg *= 0.12f; else flickBossT[p.owner] = G.time; }
+            Vector3 back = -p.vel.normalized;
+            if (dmg > 0) G.boss.hit(p.owner, dmg, target, p.wid ?? p.weaponId ?? p.type, at);
+            else G.fx?.burst(at, back, p.owner.color, new FxOpts { count = 4, speed = 3, size = 0.07f });
+            if (p.type != "blast") emit("weapon:impact", new Ev { pos = at, normal = back, team = p.team, kind = p.type == "drop" || p.type == "slosh" ? "drop" : "shot", radius = p.radius * 0.5f });
+            if (p.type == "blast") blastBurst(p, at, null, true);
+        }
+
         void impact(Projectile p, Hit hit)
         {
             Vector3 at = hit.point + hit.normal * 0.14f;
@@ -1425,7 +1476,7 @@ namespace Inkwave
             if (p.type == "blast") blastBurst(p, hit.point, null);
         }
 
-        void blastBurst(Projectile p, Vector3 at, Actor direct)
+        void blastBurst(Projectile p, Vector3 at, Actor direct, bool directBoss = false)
         {
             var bw = Config.WEAPONS["blaster"];
             var b = p.burst;
@@ -1448,6 +1499,7 @@ namespace Inkwave
                 applyHit(p.owner, e, lerp(dmgMax, dmgMin, d / splashRadius), p.weaponId ?? "blaster");
             }
             G.specials?.areaHit(c, splashRadius, dmgMin, p.team, p.owner);   // special objects (bubbles, tanks) in the burst
+            if (!directBoss) G.boss?.splash(p.owner, c, splashRadius, dmgMax, dmgMin, p.weaponId ?? "blaster");
         }
 
         void updateBombs(float dt)
@@ -1461,6 +1513,17 @@ namespace Inkwave
                 Vector3 from = b.pos;
                 b.pos += b.vel * dt;
                 var hit = G.physics.segment(from, b.pos, _hit);
+                // boss mode: bombs glance off HULLBREAKER's shell (they'd otherwise sail through it)
+                if (!hit.hit && G.boss != null && b.kind == "bomb")
+                {
+                    var bh = G.boss.segHit(from, b.pos, 0.2f); var sh = bh?.shape;
+                    if (sh != null)
+                    {
+                        var n = (b.pos - sh.pos).normalized; b.pos = sh.pos + n * (sh.r + 0.22f);
+                        float vn0 = Vector3.Dot(b.vel, n); if (vn0 < 0) b.vel -= n * (vn0 * 1.35f);
+                        b.vel *= 0.55f;
+                    }
+                }
                 if (hit.hit)
                 {
                     if (b.kind == "storm") { spawnCloud(b); disposeBomb(b); bombs.RemoveAt(i); continue; }
@@ -1523,6 +1586,7 @@ namespace Inkwave
                         var g = G.physics.raycast(new Vector3(gp.x + Mathf.Cos(an) * r, gp.y - 0.8f, gp.z + Mathf.Sin(an) * r), DOWN, 12, _hit);
                         if (g.hit) c.owner.addTurfNoSpecial(G.paint.splat(g.point + g.normal * 0.1f, 0.45f + random() * 0.35f, c.team, new SplatOpts { seed = random() }));   // (a special's rain)
                     }
+                    G.boss?.rain(c.owner, gp.x, gp.z, sp.radius * s, sp.dps * dt);
                     foreach (var e in G.actors)
                     {
                         if (e.team == c.team || !e.alive) continue;

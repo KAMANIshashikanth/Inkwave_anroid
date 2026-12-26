@@ -17,7 +17,7 @@
 // Engine hooks: Kits.MAIN["mitts"] (update / busy / firingPose / moveSpeed / spreadDeg / damageTaken / jump / tick / clear
 // / bot) — the actor takes a jump press through jump() and holds the kid in place while runner.kit.hang. Per-runner state
 // lives in runner.kit (a MittsState; the character's pose reads its KitState part). The fists are this module's own
-// projectiles. Model: MittsModel.cs. Not ported: the online ghosts, Boss Battle hits (M7), the sounds (M5, by name).
+// projectiles. Model: MittsModel.cs. Not ported: the online ghosts, the sounds (M5, by name).
 using System.Collections.Generic;
 using Inkwave.World;
 using UnityEngine;
@@ -101,7 +101,7 @@ namespace Inkwave
 
         // A fist bursts: splash damage to everyone near but the one it hit, paint where it burst (on the surface it hit, else
         // the ground under it), FX + pop.
-        static void burstFist(Fist f, Vector3 at, Actor direct, Vector3? normal)
+        static void burstFist(Fist f, Vector3 at, Actor direct, Vector3? normal, bool directBoss = false)
         {
             var w = W; var o = f.owner;
             if (o == null) return;
@@ -121,16 +121,18 @@ namespace Inkwave
                 if (d > w.splashRadius || !G.physics.los(at, v)) continue;
                 G.projectiles.applyHit(o, e, lerp(w.splashMax, w.splashMin, clamp(d / w.splashRadius, 0, 1)), "mitts");
             }
-            G.specials?.areaHit(at, w.splashRadius, w.splashMin, f.team, o);   // (Boss Battle splash — M7)
+            G.specials?.areaHit(at, w.splashRadius, w.splashMin, f.team, o);
+            if (!directBoss) G.boss?.splash(o, at, w.splashRadius, w.splashMax, w.splashMin, "mitts");   // Boss Battle
             Color col = o.color;
             if (o.isLocal || near(at, 26))
             {
                 Vector3 n = normal ?? -f.dir;
                 G.fx?.burst(at, n, col, new FxOpts { count = 12, speed = 4.4f, size = 0.085f, mist = true });
                 // the full ink-sheet pop only where it can't wall off your own view: someone else's fists, or a fist that connected
-                if ((direct != null || !o.isLocal) && near(at, 16)) G.fx?.explosion(at, col, direct != null ? 0.6f : 0.5f);
+                bool hitBody = direct != null || directBoss;
+                if ((hitBody || !o.isLocal) && near(at, 16)) G.fx?.explosion(at, col, hitBody ? 0.6f : 0.5f);
                 else G.fx?.ring(at, n, col, new FxOpts { radius = w.splashRadius * 0.8f, life = 0.22f, snap = normal.HasValue });
-                G.audio?.play("mitts_pop", new AudioOpts { pos = at, volume = direct != null ? 0.75f : 0.55f, pitch = 0.95f + random() * 0.12f });
+                G.audio?.play("mitts_pop", new AudioOpts { pos = at, volume = hitBody ? 0.75f : 0.55f, pitch = 0.95f + random() * 0.12f });
             }
             emit("weapon:impact", new Ev { pos = at, normal = normal ?? UP, team = f.team, kind = "shot", radius = w.splashRadius, victim = direct });
         }
@@ -164,7 +166,12 @@ namespace Inkwave
                     dead = true; break;
                 }
             }
-            // (Boss Battle: HULLBREAKER's hit spheres / its crablets — M7)
+            // Boss Battle: HULLBREAKER's hit spheres / its crablets
+            if (!dead && G.boss != null)
+            {
+                var bh = G.boss.segHit(f.prev, f.pos, hr0);
+                if (bh != null) { var at = bh.point; G.boss.hit(f.owner, w.punchDamage, bh.target, "mitts", at); burstFist(f, at, null, null, true); dead = true; }
+            }
             // enemy canopies / curtains / devices / special objects catch it (and it bursts there)
             if (!dead && G.subs.blockShot(f.prev, f.pos, f.team, w.punchDamage)) { burstFist(f, f.pos, null, null); dead = true; }
             if (!dead && G.specials != null && G.specials.shotHit(f.prev, f.pos, f.team, w.punchDamage, f.owner)) { burstFist(f, f.pos, null, null); dead = true; }
@@ -408,7 +415,8 @@ namespace Inkwave
                 if (d > w.landRadius || !G.physics.los(c, v)) continue;
                 G.projectiles.applyHit(a, e, lerp(w.landDamageMax, w.landDamageMin, clamp((d - 0.6f) / (w.landRadius - 0.6f), 0, 1)), "mitts");
             }
-            G.specials?.areaHit(c, w.landRadius, w.landDamageMin, a.team, a);   // (Boss Battle splash — M7)
+            G.specials?.areaHit(c, w.landRadius, w.landDamageMin, a.team, a);
+            G.boss?.splash(a, c, w.landRadius, w.landDamageMax, w.landDamageMin, "mitts");   // Boss Battle
             landFx(a, at, n, c);
             emit("mitts:land", new Ev { actor = a, pos = c, normal = n, radius = w.landRadius });
             Actor.rumble(a, 0.45f, 0.5f, 160);
