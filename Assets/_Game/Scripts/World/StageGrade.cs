@@ -212,10 +212,12 @@ namespace Inkwave.World
 
         static Vector4 v(float[] a, Vector4 d) => a != null && a.Length >= 3 ? new Vector4(a[0], a[1], a[2], 0) : d;
 
+        public static Camera skipCamera;   // (Game/Showcase.cs)
         static void enqueue(ScriptableRenderContext ctx, Camera cam)
         {
             if (pass == null || (cam.cameraType != CameraType.Game && cam.cameraType != CameraType.SceneView)) return;
             if (MarinaReflection.isReflection(cam)) return;   // the mirror stays linear HDR: the sea composites it before the grade
+            if (cam == skipCamera) return;                    // the showcase studio renders a transparent overlay
             if (skip) return;
             var cd = cam.GetUniversalAdditionalCameraData();
             if (cd == null || cd.scriptableRenderer == null) return;

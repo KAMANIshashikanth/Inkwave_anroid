@@ -85,7 +85,7 @@ namespace Inkwave
                 {
                     bool isLocal = team == 0 && s == 0 && !attract;
                     // your look from the Locker (an empty style resolves from your name); bots get random looks
-                    var style = isLocal ? new CharacterStyle.Style() : CharacterStyle.randomStyle(() => UnityEngine.Random.value);
+                    var style = isLocal ? (G.profile?.style?.Clone() ?? new CharacterStyle.Style()) : CharacterStyle.randomStyle(() => UnityEngine.Random.value);
                     // subs: yours from the loadout; bots carry a random one (about half keep their weapon's default)
                     string sub = isLocal ? o.sub : random() < 0.5f ? null : subs[(int)(random() * subs.Length)];
                     string weapon = weapons[s], special = isLocal ? o.special : null;

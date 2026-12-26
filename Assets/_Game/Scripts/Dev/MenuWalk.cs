@@ -62,11 +62,12 @@ namespace Inkwave.Dev
             var M = MenuSystem.instance;
             yield return new WaitForSecondsRealtime(1.0f);
             yield return Shot("title");
-            foreach (var s in new[] { "main", "mode", "setup", "loadout" })
+            foreach (var s in new[] { "main", "mode", "setup", "loadout", "locker" })
             {
                 if (s == "setup") SetupScreen.mode = "turf";
                 M.show(s);
-                yield return new WaitForSecondsRealtime(0.6f);
+                // (the showcase kid emerges from the pedestal: give it time to land)
+                yield return new WaitForSecondsRealtime(s == "loadout" || s == "locker" ? 2.0f : 0.6f);
                 yield return Shot(s);
             }
             SetupScreen.mode = "practice"; M.show("setup");

@@ -1,6 +1,6 @@
 // menus.js _scr_title, _scr_main and _scr_mode (Task 14): the title over the attract orbit ("tap to start"), the main
 // menu (play / loadout / settings / how-to / credits, the profile card and the current loadout) and the battle-mode
-// pick. Online, the locker and Boss Battle are not offered (online is never ported; the locker and Zone Control are
+// pick. Online and Boss Battle are not offered (online is never ported; Zone Control is
 // later tasks: Zone Control shows as coming soon).
 using UnityEngine;
 using UnityEngine.UI;
@@ -66,6 +66,7 @@ namespace Inkwave
             (string label, string icon, string screen, string d)[] items =
             {
                 ("LOADOUT", "pencil", "loadout", "Choose your weapon, sub and special"),
+                ("LOCKER", "shirt", "locker", "Choose your squidkid — tentacles, headgear, eyes, skin and outfit"),
                 ("SETTINGS", "gear", "settings", "Touch controls, camera, video, audio and gameplay options"),
                 ("HOW TO PLAY", "question", "howto", "The rules in 30 seconds, plus every control"),
                 ("CREDITS", "star", "credits", "The squidkids and code behind Color Splash"),
@@ -73,7 +74,7 @@ namespace Inkwave
             foreach (var it in items)
             {
                 var scr = it.screen; var d = it.d;
-                var b = UiKit.button(root, it.label, () => { LoadoutScreen.returnTo = SettingsScreen.returnTo = HowToScreen.returnTo = "main"; M.show(scr); }, "dark", UiIcons.glyph(it.icon), null, 26, 12);
+                var b = UiKit.button(root, it.label, () => { LoadoutScreen.returnTo = SettingsScreen.returnTo = HowToScreen.returnTo = LockerScreen.returnTo = "main"; M.show(scr); }, "dark", UiIcons.glyph(it.icon), null, 26, 12);
                 b.rt.place(0, 1, 0, 1, new Vector2(48, y), new Vector2(390, 56));
                 y -= 66;
             }

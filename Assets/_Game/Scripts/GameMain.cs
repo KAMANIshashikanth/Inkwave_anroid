@@ -236,6 +236,7 @@ namespace Inkwave
             menus.register("mode", () => new ModeScreen());
             menus.register("setup", () => new SetupScreen());
             menus.register("loadout", () => new LoadoutScreen());
+            menus.register("locker", () => new LockerScreen());
             menus.register("settings", () => new SettingsScreen());
             menus.register("howto", () => new HowToScreen());
             menus.register("credits", () => new CreditsScreen());
@@ -252,6 +253,8 @@ namespace Inkwave
                 if (t != null && t != musicTrack) playMusic(t);
             }
             if (hud != null) hud.setVisible(G.mode == "match" && G.match != null && !G.match.attract && s != "results");
+            // the showcase studio (pedestal / podium) belongs to these screens only (main.js _onScreen → showcase.hide())
+            if (s != "loadout" && s != "locker" && s != "results") Showcase.I?.hide();
         }
 
         void playMusic(string t, float fade = 1.2f)
@@ -625,7 +628,7 @@ namespace Inkwave
             bool won = loc != null && m.result != null && m.result.winner == loc.team;
             var sum = new MatchSummary { won = won, practice = m.practice, coverage = m.result?.coverage ?? Vector2.zero, map = startMap, time = stageTime };
             foreach (var a in m.actors)
-                sum.players.Add(new MatchSummary.PlayerLine { name = a.name, weapon = a.weapon.id, team = a.team, turf = a.stats.turf, splats = a.stats.splats, deaths = a.stats.deaths, local = a.isLocal });
+                sum.players.Add(new MatchSummary.PlayerLine { name = a.name, weapon = a.weapon.id, team = a.team, turf = a.stats.turf, splats = a.stats.splats, deaths = a.stats.deaths, local = a.isLocal, style = (a.character as Character)?.style?.Clone() });
             if (loc != null && !autopilot) sum.xp = G.profile.award(won, loc.stats.turf, loc.stats.splats);
             ResultsScreen.data = sum;
             StartCoroutine(judgeSounds(won));
