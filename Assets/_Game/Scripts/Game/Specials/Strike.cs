@@ -12,7 +12,7 @@ namespace Inkwave
     public class Strike : SpecialImpl
     {
         static readonly Hit _hit = new Hit();
-        public class State { public bool aiming, confirm; public Vector3 target; public float? autoT; public Transform cursor; public Material cursorMat; }
+        public class State { public bool aiming, confirm, zoneAimed; public Vector3 target; public float? autoT; public Transform cursor; public Material cursorMat; }
 
         public override void start(SpecialSystem sys, Actor a, SpecialState s)
         {

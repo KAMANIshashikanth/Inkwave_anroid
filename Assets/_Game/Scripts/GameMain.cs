@@ -300,7 +300,7 @@ namespace Inkwave
             var sj = StageLoader.describe(stageId, stageTime);
             if (sj != null)
             {
-                stageDressing = StageLoader.load(sj);
+                stageDressing = StageLoader.load(sj, stageMode);
                 StageEnvironment.apply(sj, sun, cam, G.settings.shadows, G.quality.bloom && G.settings.bloom && !noBloom);
                 var owner = stageDressing.GetComponent<StageOwner>();
                 StageEnvironment.envGlobals(sj, owner.materials);

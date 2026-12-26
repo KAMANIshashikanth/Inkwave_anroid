@@ -66,12 +66,14 @@ async function renderShot(A, name, seed) {
   return { x, len };
 }
 
-async function renderLoop(A, name) {
+async function renderLoop(A, name, params = null) {
   const d = A.SFX[name];
   const total = LOOP_LEAD + LOOP_LEN + LOOP_XF;
   const ctx = new OfflineAudioContext(1, Math.ceil(SR * total), SR);
   const eng = engine(ctx, A, 4321, true);
-  eng.loop(name, { volume: 1 / (d.gain ?? 0.5), pitch: 1 });
+  const h = eng.loop(name, { volume: 1 / (d.gain ?? 0.5), pitch: 1 });
+  // a loop with extra controls (zone_hum { mode, tension }): set at the start, settled (time constant 0.22 s) by LOOP_LEAD
+  if (params) h.set({ params });
   const buf = await ctx.startRendering();
   const x = buf.getChannelData(0);
   if (bad(x)) throw new Error(`${name}: NaN samples in loop`);
@@ -145,6 +147,18 @@ async function bakeSfx(A, manifest) {
         clips++;
       }
       manifest.sfx.push(rec);
+      // zone_hum's live controls (mode: neutral / ours / theirs, tension 0..1) as baked loops the runtime crossfades
+      // (Fx/ZoneMarks.cs ZoneSounds): zone_hum_<mode>_<0|1>, levelled with the base loop
+      if (name === 'zone_hum') for (const mode of ['neutral', 'ours', 'theirs']) for (const ten of [0, 1]) {
+        const vt = await renderLoop(A, name, { mode, tension: ten });
+        if (k !== 1) for (let j = 0; j < vt.len; j++) vt.x[j] *= k;
+        const pk = peakOf(vt.x), k2 = pk > 0.97 ? 0.97 / pk : 1;
+        if (k2 !== 1) for (let j = 0; j < vt.len; j++) vt.x[j] *= k2;
+        const vn = `zone_hum_${mode}_${ten}`;
+        await save(`${OUT}/Sfx/${vn}_loop.wav`, wav([vt.x], 0, vt.len));
+        manifest.sfx.push({ ...rec, name: vn, clips: [], loopClip: `${vn}_loop`, level: rec.level / k2, hasBuild: false });
+        clips++;
+      }
     } catch (e) {
       fails++;
       console.error(`FAIL ${name}: ${e && e.message || e}`);

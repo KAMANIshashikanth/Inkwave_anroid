@@ -5,7 +5,7 @@
 // heading (no twitch at waypoint switches / strafe flips), strafes ease, bots dodge-hop when hit, swim in to close
 // distance and retreat through own ink to heal when they're losing a duel.
 //
-// M1 scope: Turf War play. The Zone Control team plan, Boss Battle, the device/canopy "threats" layer, kit weapons and
+// Zone Control: the team plan + zone roles live in BotBrain.Zones.cs. Boss Battle, the device/canopy "threats" layer, kit weapons and
 // the special-driving switch (zooka, stamp, crab …) arrive with M3 / M7 — their call sites are marked.
 using System.Collections.Generic;
 using System.Linq;
@@ -107,6 +107,7 @@ namespace Inkwave
             dispT = 0; moveAcc = 0; snap = a.pos; paintYawOff = 0; paintScanT = 0; goalCheckT = 0;
             climbT = 0; noClimbUntil = 0; _climbAim = null;
             navBack = null; navBackT = 0;
+            resetZones();
         }
 
         void idle() { var it = a.intent; it.move = Vector3.zero; it.fire = it.squid = it.sub = it.jump = it.special = false; mvMag = 0; }
@@ -120,8 +121,8 @@ namespace Inkwave
                 // just respawned: face the way the body faces, then sometimes super jump to the teammate furthest up the field
                 _wasDead = false;
                 aimYaw = a.yaw; aimPitch = 0; aimYawV = 0; aimPitchV = 0;
-                if (G.match?.zones != null) zoneSync();
-                if (G.match?.zones != null) zoneJump();   // Zone Control: back to the objective (BotBrain.Zones.cs)
+                var zp0 = zonePlan();
+                if (zp0 != null) zoneJump(zp0);   // Zone Control: back to the objective (BotBrain.Zones.cs)
                 else if (random() < 0.5f)
                 {
                     var enemyPad = G.level.spawnPads[1 - a.team];
@@ -145,7 +146,6 @@ namespace Inkwave
             }
             if (a.superJumpState != null) { idle(); return; }
             if (G.match == null || !G.match.playing()) { idle(); return; }
-            if (G.match.zones != null) zoneSync();
             think -= dt; jumpCd -= dt; bombCd -= dt; strafeT -= dt; paintPause -= dt; dodgeCd -= dt;
             acqT += dt; t += dt;
 
@@ -156,6 +156,10 @@ namespace Inkwave
                 perceive();
             }
             if (target != null && !target.alive) target = null;
+
+            // ---------------- Zone Control: the team plan (null in Turf War); re-target at once on a rotation or a new role
+            var zp = zonePlan();
+            if (zp != null) zoneSync(zp);
 
             // ---------------- mode selection (retreat = break line of sight and heal in own ink when losing a duel)
             float inkFrac = a.ink / PLAYER.inkMax;
@@ -176,11 +180,25 @@ namespace Inkwave
                 mode = "refill"; refillUntil = 0.85f + random() * 0.1f;
             }
             if (mode == "refill" && inkFrac >= refillUntil) mode = "paint";
-            if (mode != "refill" && mode != "retreat") mode = target != null ? "fight" : "paint";
+            if (zp != null)
+            {
+                // the objective first: only take fights that are in range or on / by the zone (pushers fight like Turf War)
+                if (mode != "refill" && mode != "retreat")
+                {
+                    string m = target != null && zoneEngage(zp) ? "fight" : "paint";
+                    if (m == "paint" && mode == "fight") { goalTimer = 0; zHoldUntil = 0; }   // back to the zone
+                    mode = m;
+                }
+            }
+            else if (mode != "refill" && mode != "retreat") mode = target != null ? "fight" : "paint";
 
             // ---------------- navigation goal
             goalTimer -= dt; repath -= dt;
-            if (mode == "fight" && target != null) { if (repath <= 0) pathTo(target.pos, 0.6f); }
+            if (mode == "fight" && target != null)
+            {
+                if (zp != null && zoneHoldGround(zp)) { path = null; repath = 0.3f; }   // watchers / guards: don't chase off the zone
+                else if (repath <= 0) pathTo(target.pos, 0.6f);
+            }
             else if (mode == "refill") { if (repath <= 0 || path == null) pickRefill(); }
             else if (mode == "retreat") { if (repath <= 0 || path == null) pickRetreat(); }
             else
@@ -193,7 +211,14 @@ namespace Inkwave
                     var g = G.nav.nodes[goal]; var st = G.paint.regionStats(g.x, g.y, g.z, 3, a.team, _stats);
                     if (st.n > 0 && st.own > 0.85f) goalTimer = 0;
                 }
-                if (goalTimer <= 0 || path == null || pi >= path.Count) pickPaintGoal();
+                if (zp != null)
+                {
+                    // Zone Control: arrive → hold a moment (guards / watchers) → next spot on the zone
+                    bool arrived = path == null || pi >= path.Count;
+                    if (arrived && zHoldDur > 0) { zHoldUntil = t + zHoldDur; zHoldDur = 0; }
+                    if (wiggleT <= 0 && (goalTimer <= 0 || (arrived && t >= zHoldUntil))) pickZoneGoal(zp);
+                }
+                else if (goalTimer <= 0 || path == null || pi >= path.Count) pickPaintGoal();
             }
 
             // ---------------- steering along the path
@@ -318,7 +343,7 @@ namespace Inkwave
                         BK.tactics(this, c); move = c.move;
                     }
                     // special
-                    if (a.specialReady() && wantSpecial("fight", dist, enemyVisible)) it.special = true;
+                    if (a.specialReady() && (wantSpecial("fight", dist, enemyVisible) || (zp != null && zoneSpecial(zp, true)))) it.special = true;
                 }
                 else
                 {
@@ -344,6 +369,7 @@ namespace Inkwave
                         float yw = (wantMove ? Mathf.Atan2(move.x, move.z) : aimYaw) + off;
                         var st = G.paint.regionStats(a.pos.x + Mathf.Sin(yw) * reach, a.pos.y, a.pos.z + Mathf.Cos(yw) * reach, 2.2f, a.team, _stats);
                         float v = st.n > 0 ? st.empty + st.enemy * 1.4f - Mathf.Abs(off) * 0.12f : -1;
+                        if (zp != null && st.n > 0 && zp.onActive(a.pos.x + Mathf.Sin(yw) * reach, a.pos.y, a.pos.z + Mathf.Cos(yw) * reach)) v += 0.8f;   // the zone's ink first
                         if (v > bestV) { bestV = v; bestOff = off; }
                     }
                     paintYawOff = bestOff;
@@ -353,8 +379,20 @@ namespace Inkwave
                 var PK = Kits.main(w.kind)?.bot;
                 wantPitch = PK?.paintPitch != null ? PK.paintPitch.Value : w.kind == "charger" ? -0.12f : w.kind == "spinner" || w.kind == "slosher" ? -0.16f : w.kind == "blaster" ? -0.28f : w.kind == "splatling" ? -0.3f
                     : w.kind == "bucket" ? -0.5f : -0.42f;
+                // Zone Control: a needy patch of the zone in reach → ink that (long range: from the perch, straight at it)
+                var zAim = zp != null && !MELEE.Contains(w.kind) ? zoneAim(zp, dt, wantMove, move) : null;
+                if (zp != null && zFace > 0)
+                {   // about to throw a special onto the zone: turn to it first
+                    zFace -= dt;
+                    if (zZone >= 0 && zZone < zp.Z.zones.Count) { var zc = zp.Z.zones[zZone].center; zAim = new ZAim { x = zc.x, y = zc.y, z = zc.z, d = Mathf.Sqrt(Sq(zc.x - a.pos.x) + Sq(zc.z - a.pos.z)) }; }
+                }
+                if (zAim != null)
+                {
+                    wantYaw = Mathf.Atan2(zAim.x - a.pos.x, zAim.z - a.pos.z) + Mathf.Sin(sweep) * 0.22f;
+                    if (CHARGES.Contains(w.kind) || zAim.d < 3.2f) wantPitch = clamp(Mathf.Atan2(zAim.y + 0.05f - (a.pos.y + 1.1f), Mathf.Max(0.5f, zAim.d)), -0.95f, 0.15f);
+                }
                 var ahead = G.paint.regionStats(a.pos.x + Mathf.Sin(wantYaw) * 4, a.pos.y, a.pos.z + Mathf.Cos(wantYaw) * 4, 3, a.team, _stats);
-                bool needPaint = ahead.n == 0 || ahead.own < 0.75f;
+                bool needPaint = ahead.n == 0 || ahead.own < 0.75f || zAim != null;
                 if (PK?.paint != null)
                 {
                     var c = kctx(w, 0, rangeOf(), dt, move, null, inkFrac); c.needPaint = needPaint; c.wantMove = wantMove;
@@ -383,7 +421,18 @@ namespace Inkwave
                 // travel as a squid through own ink when not painting
                 if (!it.fire && pathRemaining() > 5 && a.groundTeam == 1) it.squid = true;
                 if (bombCd <= 0 && paintSub()) { it.sub = true; _bombAim = true; }
-                if (a.specialReady() && wantSpecial("paint", 0, false)) it.special = true;
+                else if (zp != null)
+                {
+                    // Zone Control: lob a bomb onto a patch of their ink on the zone (turn to it, then throw)
+                    var zb = zoneBombAim(zp, dt);
+                    if (zb != null)
+                    {
+                        wantYaw = zb.yaw; wantPitch = zb.pitch;
+                        if (zb.release) zBomb = null;
+                        else if (Mathf.Abs(angleDiff(aimYaw, zb.yaw)) < 0.09f && Mathf.Abs(aimPitch - zb.pitch) < 0.09f) { _bombAim = true; zb.release = true; bombCd = 4 + random() * 3; }
+                    }
+                }
+                if (a.specialReady() && (zp != null ? zoneSpecial(zp) : wantSpecial("paint", 0, false))) it.special = true;
             }
             else if (mode == "refill")
             {
@@ -674,6 +723,13 @@ namespace Inkwave
                 if ((rx * Mathf.Sin(fy) + rz * Mathf.Cos(fy)) / rl > Mathf.Cos(1.2f)) { it.fire = false; it.sub = false; }
             }
             if (s == null) return;
+            // Zone Control: a Vortex Strike lands on the live zone (on its enemy ink when we're taking it back)
+            if (s.id == "strike" && s.data is Strike.State zst && zst.aiming && !zst.zoneAimed && G.match?.zones != null)
+            {
+                zst.zoneAimed = true;
+                var P = zonePlan(); var hp = P?.hotspot(zZone, a.team);
+                if (hp != null) zst.target = new Vector3(hp.x, 0, hp.z);
+            }
             bool fighting = mode == "fight" && target != null;
             var t = target;
             // charge straight at the target only when it's close (further out the nav path + water avoidance steer)
@@ -1266,7 +1322,6 @@ namespace Inkwave
 
         void pickPaintGoal()
         {
-            if (G.match?.zones != null && zonePaintGoal()) return;   // Zone Control: the objective first
             var nav = G.nav;
             int best = -1; float bs = float.NegativeInfinity;
             var enemyPad = G.level.spawnPads[1 - a.team];

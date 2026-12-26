@@ -60,6 +60,8 @@ namespace Inkwave.World
             public int[] mat, groups;
             public float[] pos, rot, scale, inst, instanceColors, blink, spin;   // blink: props.js lamps, 7 floats each (StageBlink); spin: speed, phase each (StageSpin)
             public string spinAxis;   // spinners: 'y' or 'z' (fans)
+            public string onlyIn, notIn;   // mode variants (variants.js): built only in that mode / in every mode but that one
+            public ClothRecJ[] clothRecs;  // a variant kit's cloth (the shared kit's are in TeamsJ.bunting / banners)
             public int instN, renderOrder;
             public bool visible, castShadow, receiveShadow;
         }
@@ -109,7 +111,12 @@ namespace Inkwave.World
         /** build the dressing under the three-space root; the returned root owns every object + material it made */
         static List<Mesh> built;   // the meshes the current load() builds (handed to its StageOwner)
 
-        public static GameObject load(StageJ s)
+        /** variants.js inMode: an untagged object is shared; onlyIn = that mode only; notIn = every mode but that one */
+        static bool inMode(ObjJ o, string mode) =>
+            (string.IsNullOrEmpty(o.onlyIn) || o.onlyIn == mode) && (string.IsNullOrEmpty(o.notIn) || o.notIn != mode);
+
+        /** mode: the layout variant being built (GameMain.stageMode) — picks the stage's mode-only dressing */
+        public static GameObject load(StageJ s, string mode = "turf")
         {
             built = new List<Mesh>();
             var root = ThreeSpace.create("stage:" + s.id);
@@ -121,6 +128,7 @@ namespace Inkwave.World
             foreach (var o in s.objects)
             {
                 if (o.mat.Length == 0) continue;
+                if (!inMode(o, mode)) continue;
                 var mj = s.materials[o.mat[0]];
                 if (!meshes.TryGetValue(o.geo, out var raw)) meshes[o.geo] = raw = readIWS($"Stages/{s.id}/geo/{o.geo}");
                 if (raw == null) continue;
