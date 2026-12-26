@@ -10,7 +10,7 @@
 // weapons). Events: 'sub:charge' { actor, kind: 'shaker', level, final (max) } at each new charge; 'sub:use' { actor,
 // kind, level }; 'bomb:arm' / 'bomb:explode' { actor, pos, team, radius, kind: 'shaker', n } per blast.
 // The model is baked from shaker.js's own builder (Tools/bake/weapons.mjs: sub_shaker + its lamp dome). The HUD pips are
-// HudLite's (the sub meter). Not ported: the online ghosts, the Boss Battle splash (M7), the sounds (M5: by name).
+// the HUD's (Hud.Reticle.cs shakerPips). Not ported: the online ghosts, the Boss Battle splash (M7), the sounds (M5: by name).
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using UnityEngine;

@@ -328,6 +328,26 @@ namespace Inkwave
         // Force the map latch off — a menu opening must not leave it latched, or it springs back open when the menu closes.
         public void clearMap() { input.touch.map = false; syncMap(); }
 
+        // ---- geometry for the HUD (Task 13: nothing may overlap the touch buttons) -------------------------------------
+        /** screen px per layout point (touch deltas are in points) */
+        public float dpScaleK => dpScale;
+        /** the top buttons (MAP, II): (bottom edge, px from the top of the screen; left edge, px from the right) — (0, 0) off */
+        public Vector2 topBand()
+        {
+            if (canvas == null || !input.touch.active) return Vector2.zero;
+            float w = Screen.width / dpScale, bottom = 0, left = 0;
+            foreach (var b in buttons) if (b.top) { bottom = Mathf.Max(bottom, b.cy + b.r); left = Mathf.Max(left, mirrored ? b.cx + b.r : w - (b.cx - b.r)); }
+            return new Vector2(bottom * dpScale, left * dpScale);
+        }
+        /** the top edge of the bottom cluster (fire, jump, squid, sub, SP), px from the top of the screen */
+        public float clusterTop()
+        {
+            if (canvas == null || !input.touch.active) return Screen.height;
+            float top = float.MaxValue;
+            foreach (var b in buttons) if (!b.top) top = Mathf.Min(top, b.cy - b.r);
+            return top == float.MaxValue ? Screen.height : top * dpScale;
+        }
+
         void showStick(float ox, float oy, float kx, float ky)
         {
             float r = stickR;

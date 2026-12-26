@@ -7,7 +7,7 @@ progress, and what remains. Read it first in a new session.
 - **The evidence log** (per task: files, commands, captures, smoke results, commits): `docs/PORT_LOG.md`
 - **The project overview + milestone table:** `README.md`
 
-Last updated: 2026-12-26 (Task 10 part 1: FX, b282f9f). Before that, the second session, after Tasks 11 (audio), 12 (UI foundation) and 14 (menus + game flow), merged to main and pushed (`c0bd82e`).
+Last updated: 2026-12-26 (web-parity branch: Task 13 full HUD). Earlier: Task 10 part 1: FX, b282f9f. Before that, the second session, after Tasks 11 (audio), 12 (UI foundation) and 14 (menus + game flow), merged to main and pushed (`c0bd82e`).
 Earlier the same day: Task 8 (all 7 stages dressed) and Task 9 (stage rotation, APK size). Round 2 (Task 7 +
 Task 8 layouts / kelpline) was finished by Claude after the implementer left it uncommitted.
 
@@ -60,7 +60,7 @@ it must not be committed.
 | M3 | All 12 mains, 15 subs, 19 specials | **done**; phone gate 19/19 specials PASS |
 | M4 | All 7 stages, props, environment, textures | **in progress**: all 7 stages dressed day + dusk (Task 8 done), stages rotate between matches; left: Task 9 size budget + the phone gate (§5) |
 | M5 | FX + procedural audio | **done except the phone checks**: audio (Task 11), FX (Task 10: fx.js, fxHooks.js, screenfx.js, swimWake.js); the phone listen / look left |
-| M6 | UI: fonts/icons, full HUD, minimap, menus, showcase | **in progress**: UI foundation (Task 12) + menus and flow (Task 14) done; full HUD (13), showcase (15), locker and the phone touch check left |
+| M6 | UI: fonts/icons, full HUD, minimap, menus, showcase | **in progress**: UI foundation (Task 12), menus and flow (Task 14), full HUD + minimap + diorama (Task 13) done; showcase (15), locker, results medals and the phone touch check left |
 | M7 | Zone Control (+ optional Boss) | not started (Tasks 16–17) |
 | M8 | Mobile polish, release | not started (Task 19) + the optimisation pass (§7) |
 
@@ -94,6 +94,7 @@ Each one is verified: compile check, build, smoke PASS, a log record and a commi
 | 10.2 | FX part 2: `Fx/ScreenFx.cs` + `Shaders/Post/ScreenFx.shader` = screenfx.js (full-screen composite after the grade + lens-ink metaballs; tone mapping moves after it while active), `Fx/SwimWake.cs` + the wake block in `Level.shader` = swimWake.js | bdfa54b | smoke t10-screen / t10c PASS, 0 errors; A/B 53.1 → 54.3 fps; **phone regression open**: 39.8 → 35.1 fps (PORT_LOG) |
 | 11 | Audio: `Tools/bake/pages/audio.*` bakes audio.js / music.js (201 SFX incl. kit sounds, 6 songs as intro + seamless loop) → `Resources/Audio`; `AudioSystem` (voice caps, merge window, 3D rolloff, taper), `MusicPlayer` (scheduled loops, beat-matched changes, duck), main.js event → sound wiring + ambience | da64c86, eb63984 | smoke t11 PASS, 0 missing clips |
 | 12 | UI foundation: `Tools/bake/woff2.mjs` (WOFF2 → TTF, no user files needed), `Tools/bake/pages/ui-art.*` (two-tone icons, glyphs, logo splats, stage art), `UiTheme`, `UiKit`, `UiIcons` | f290f70 | Chrome TTF = WOFF2 render; icon contact sheet |
+| 13 | Full HUD (hud.js) + minimap (GPU ink) + map diorama + Super Jump planning; touch-safe layout; HUD art bake | web-parity | 7 smokes PASS incl. touch 20:9 + left-handed; Ink.Hud 0.76 ms |
 | 14 | Menus + flow: title over an attract match, main, mode, stage select, loadout, settings (touch + camera tab, button size / opacity / left-handed), how-to, credits (MIT), pause, results + XP; `Settings` → `colorsplash.settings`, `Profile`; Android back; pause on backgrounding; `Dev/MenuWalk.cs` | eb63984, e843caf | menu walk 16:9 + 20:9 PASS (17 screens, 0 errors); persistence relaunch ok |
 
 ## 5. In progress — Task 9 (M4 close): what is left
@@ -115,6 +116,8 @@ game rotates stage × time (`GameMain.startMatch`, temporary until the menus) wi
 
 ## 6. Remaining tasks (8 → 19), in order
 
+**Web-parity count (2026-12-26, user request): 33 pending at the start** = 30 web features + Boss Battle (optional) + 2 release items (phone fps regression, release build). Groups: A HUD/map 15 (Task 13 — done), B menus 2 (locker, results medals), C showcase 3 (Task 15), D Zone Control 5 (Task 16), E character polish 5 (Task 18), F Boss 1 (Task 17, ask first), G release 2 (fps regression, Task 19). Excluded by earlier decisions: Online / lobby / Cargo stage, news pop-ups, retired weapons, desktop-only settings.
+
 The full instructions are in the plan; this is the condensed to-do list.
 
 - **Task 9 — M4 close:** rotation done (§4 9.1); APK size and texture memory budget (APK under 150 MB), phone gate with
@@ -130,8 +133,7 @@ The full instructions are in the plan; this is the condensed to-do list.
   - smoke must log 0 `missing clip`;
   - the user listens on the phone.
 - **Task 12 — UI foundation:** DONE (§4; the fonts were decoded from the repo WOFF2, no user files needed). Bake the icons, art and map thumbnails in the browser; add `UiIcons`, `UiTheme` and `UiUtil`.
-- **Task 13 — Full HUD:** hud.js (replaces `HudLite`), minimap, diorama, Super Jump UI; test 16:9 and 20:9 layouts;
-  touch check.
+- **Task 13 — Full HUD:** DONE (§4) except the phone touch check.
 - **Task 14 — Menus and flow:** DONE except the phone touch / backgrounding check (§4, §10).
   - title → setup → loadout → match → results, plus settings persistence (`PlayerPrefs` `colorsplash.settings`),
     credits (MIT + "Original game: INKWAVE by Jayden Davis") and pause on app backgrounding;

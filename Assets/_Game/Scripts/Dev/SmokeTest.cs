@@ -7,6 +7,9 @@
 //   -smoketest-map ID      the stage (default tidewater; any baked layout: Resources/Stages/<id>/layout.json)
 //   -smoketest-bloom off   skip the bloom pass on a tier that has it (A/B frame-rate runs)
 //   -smoketest-fx off      the stub Fx: no particles / FX hooks (A/B frame-rate runs)
+//   -smoketest-touch on    the touch controls + the touch HUD layout on a desktop (Task 13: nothing overlaps the buttons)
+//   -smoketest-lefthanded  with touch: the mirrored cluster (the minimap moves right)
+//   -smoketest-maphold     hold the map open twice (alive ~20 s in, then while splatted): map_hold / map_splatted shots
 //   -smoketest-ready-hold  the autopilot waits 1.5 s on a full special gauge (ready_* shots of the special-ready FX)
 //   -smoketest-rotate N    N stage switches (teardown + rebuild, Config.MAPS order, day / dusk flipping) before the match
 //   -smoketest-keep-settings  use the device's saved settings (default: the game's defaults, so runs compare)
@@ -44,6 +47,8 @@ namespace Inkwave.Dev
             Application.runInBackground = true;
             GameMain.autopilot = true;
             GameMain.defaultSettings = !HasArg("-smoketest-keep-settings");   // the saved settings only on request
+            GameMain.forceTouch = Arg("-smoketest-touch") == "on";   // the touch layer + touch HUD layout on a desktop (overlap checks)
+            GameMain.forceLeftHanded = HasArg("-smoketest-lefthanded");
             GameMain.matchSeconds = float.TryParse(Arg("-smoketest-seconds"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) ? s : 60;
             GameMain.startWeapon = Arg("-smoketest-weapon");
             GameMain.startSub = Arg("-smoketest-sub");
@@ -145,6 +150,7 @@ namespace Inkwave.Dev
             float shotEvery = Mathf.Max(8, GameMain.matchSeconds / 4);
             float next = shotEvery; int k = 3;
             bool bench = perf && HasArg("-smoketest-bench"); float playT0 = Time.unscaledTime;
+            bool mapHold = HasArg("-smoketest-maphold"); int mh = 0;
             while (m.state == "playing")
             {
                 float fps = 1 / Mathf.Max(1e-4f, Time.unscaledDeltaTime);
@@ -152,6 +158,13 @@ namespace Inkwave.Dev
                 if (bench && Time.unscaledTime - playT0 > 15) { bench = false; yield return Bench(); }
                 if (perf) { perfRec.Sample(); yield return null; continue; }
                 if (m.duration - m.time >= next) { next += shotEvery; yield return Shot($"{k++:00}_play"); }
+                if (mapHold && G.local != null && ((mh == 0 && m.duration - m.time > 20 && G.local.alive) || (mh == 1 && !G.local.alive && G.local.respawnTimer > 1.5f)))
+                {
+                    GameMain.smokeMapHold = true; mh++;
+                    yield return new WaitForSecondsRealtime(1.0f / ts);
+                    yield return Shot(mh == 1 ? "map_hold" : "map_splatted");
+                    GameMain.smokeMapHold = false;
+                }
                 { var lc = G.local; bool sw = lc != null && lc.alive && lc.anim.form == "swim" && new Vector2(lc.vel.x, lc.vel.z).magnitude > 2.5f; swimT = sw ? swimT + Time.deltaTime : 0; if (swimT > 0.3f && swn < 2 && Time.unscaledTime - swimShotAt > 6) { swn++; swimShotAt = Time.unscaledTime; addShot(Time.unscaledTime, $"swim_{swn}"); } }
                 { var wr0 = G.local?.weaponRunner; bool full = wr0 != null && wr0.charging && wr0.charge >= 0.999f; if (full && !chgSeen && chg < 2) { chg++; addShot(Time.unscaledTime + 0.12f / Time.timeScale, $"screen_charge_{chg}"); } chgSeen = full; }
                 if (subShots.Count > 0 && Time.unscaledTime >= subShots[0].at) { var ss = subShots[0]; subShots.RemoveAt(0); yield return Shot(ss.name); }

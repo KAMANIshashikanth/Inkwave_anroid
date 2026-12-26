@@ -125,6 +125,7 @@ namespace Inkwave
 
         public void clear()
         {
+            cheers.Clear();
             foreach (var w in world) w.dispose();
             world.Clear();
             foreach (var kv in shieldMeshes) disposeShield(kv.Value);
@@ -306,10 +307,13 @@ namespace Inkwave
 
         // ============================================================================================= "Yeah!" cheers
         readonly Dictionary<Actor, float> _cheerT = new Dictionary<Actor, float>();
+        public class Cheer { public Actor a; public float t; }
+        public readonly List<Cheer> cheers = new List<Cheer>();   // "Yeah!" bubbles over whoever cheered (the HUD draws them)
         public void cheer(Actor a)
         {
             if (!a.alive || G.time - (_cheerT.TryGetValue(a, out var ct) ? ct : -9) < 0.4f) return;
             _cheerT[a] = G.time;
+            cheers.Add(new Cheer { a = a });
             if (hearable(a)) play("booyah_cheer", new AudioOpts { pos = a.isLocal ? (Vector3?)null : a.pos, volume = a.isLocal ? 0.7f : 0.5f, pitch = 0.95f + random() * 0.15f });
             var d = Config.SPECIALS["booyah"];
             bool helped = false;
@@ -343,6 +347,7 @@ namespace Inkwave
         {
             // cheer input (controllers set intent.cheer for one frame)
             foreach (var a in G.actors) if (a.intent.cheer) { a.intent.cheer = false; cheer(a); }
+            for (int i = cheers.Count - 1; i >= 0; i--) { var c = cheers[i]; c.t += dt; if (c.t >= 1.1f || !c.a.alive) cheers.RemoveAt(i); }
             // force fields: timers, follow, sharing on contact
             _drop.Clear();
             foreach (var kv in shieldMeshes) if (!(kv.Key.status.shield > 0) || !kv.Key.alive) _drop.Add(kv.Key);

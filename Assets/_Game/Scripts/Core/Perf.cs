@@ -23,12 +23,19 @@ namespace Inkwave
         public static readonly ProfilerMarker LevelView = new ProfilerMarker("Ink.LevelView");
         public static readonly ProfilerMarker Hud = new ProfilerMarker("Ink.Hud");
         public static readonly ProfilerMarker Ambience = new ProfilerMarker("Ink.Ambience");
+        // inside Ink.Hud
+        public static readonly ProfilerMarker HudFx = new ProfilerMarker("Ink.Hud.Fx");
+        public static readonly ProfilerMarker HudTop = new ProfilerMarker("Ink.Hud.Top");
+        public static readonly ProfilerMarker HudCross = new ProfilerMarker("Ink.Hud.Cross");
+        public static readonly ProfilerMarker HudMap = new ProfilerMarker("Ink.Hud.Map");
+        public static readonly ProfilerMarker HudWorld = new ProfilerMarker("Ink.Hud.World");
 
         // the order of the -smoketest-perf report
         public static readonly string[] Names =
         {
             "Ink.Input", "Ink.Controller", "Ink.Match", "Ink.Bots", "Ink.Actors", "Ink.Character", "Ink.Projectiles", "Ink.Subs",
             "Ink.Specials", "Ink.Fx", "Ink.Rig", "Ink.Arc", "Ink.Paint", "Ink.LevelView", "Ink.Hud", "Ink.Ambience",
+            "Ink.Hud.Fx", "Ink.Hud.Top", "Ink.Hud.Cross", "Ink.Hud.Map", "Ink.Hud.World",
         };
     }
 }

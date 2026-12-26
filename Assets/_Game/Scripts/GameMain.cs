@@ -21,7 +21,7 @@ namespace Inkwave
         SwimWake swimWake;
         public Light sun;
         public TouchControls touch;
-        public HudLite hud;
+        public Hud hud;
         public LevelView levelView;
         public TeamPalette palette;
         public MenuSystem menus;
@@ -36,6 +36,7 @@ namespace Inkwave
         public static string startSub;      // … and sub (-smoketest-sub; default: the weapon's own)
         public static bool rotateInAutopilot;   // -smoketest-rotate: smoke runs exercise the stage rotation (teardown + rebuild)
         public static bool noScreenFx, noWake;   // -smoketest-screenfx off / -smoketest-wake off (A/B frame-rate runs)
+        public static bool smokeMapHold;     // -smoketest-maphold: the smoke holds the map open (the autopilot has no controller)
         public static bool noFx;            // -smoketest-fx off: the stub Fx (no particles, no hooks) for A/B frame-rate runs
         public static bool noBloom;         // -smoketest-bloom off: the tier keeps its bloom setting but the pass is skipped (A/B frame-rate runs)
         public static bool randomRoster;    // -smoketest-roster random: every bot gets a random weapon / sub / special
@@ -60,6 +61,7 @@ namespace Inkwave
             Physics2D.simulationMode = SimulationMode2D.Script;
             Time.fixedDeltaTime = 0.1f;
             G.settings = defaultSettings ? new Settings() : Settings.load();
+            if (forceTouch) { G.settings.touchControls = "on"; G.settings.leftHanded = forceLeftHanded; }
             G.profile = Profile.load();
             G.input = new InputState();
             bool touchMode = TouchControls.shouldUseTouch(G.settings);
@@ -120,6 +122,7 @@ namespace Inkwave
 
         // settings.fpsCap: -1 = auto (Core/FramePacer), 0 = match the display (main.js: requestAnimationFrame pacing), else 60 / 30
         public static int forceFps;   // -smoketest-fps auto|30|60 (-1 = auto): overrides the setting in autopilot runs
+        public static bool forceTouch, forceLeftHanded;   // smoke: -smoketest-touch on / -smoketest-lefthanded
         public static bool defaultSettings;   // smoke runs: the default settings, not the phone's saved ones (comparable numbers)
         int baseFps = 60;
         // the frame-rate target for this frame: the setting / pacer, and at most 30 on a phone while a menu covers the
@@ -493,9 +496,10 @@ namespace Inkwave
             m.setup();
             prewarmKitAssets(m);
             wireEvents();
-            if (hud == null) hud = HudLite.create();
+            if (hud == null) hud = Hud.create();
+            hud.setLevel(G.level, G.paint);
+            hud.clearOver();
             hud.setVisible(true);
-            hud.hideResults();
             G.mode = "match";
             m.start();
             if (s.practice) { G.rig.follow(m.local, true); playMusic("battle"); }
@@ -548,7 +552,8 @@ namespace Inkwave
             (G.audio as AudioSystem)?.stopAll(0.2f);
             musicTrack = null;
             hud?.setVisible(false);
-            hud?.hideSplatted();
+            hud?.hideSplatted(true);
+            hud?.clearOver();
             startAttract();
             menus?.show(screen);
         }
@@ -564,26 +569,32 @@ namespace Inkwave
             {
                 var m = G.match; if (m == null || m.attract) return;
                 var victim = e.victim as Actor; var attacker = e.attacker as Actor;
-                if (attacker != null && attacker.isLocal) hud?.feed($"You splatted {victim.name}!", G.teamColors[m.local.team]);
+                if (attacker != null && attacker.isLocal) hud?.feed($"You splatted {victim.name}!", G.teamColors[m.local.team], "kill");
                 else if (victim.isLocal)
                 {
-                    hud?.showSplatted(attacker != null ? attacker.name : e.cause == "water" ? null : "enemy ink");
+                    // the card shows what did it (hud.js splatCause): the attacker's main weapon, or the sub / special / the sea
+                    hud?.showSplatted(attacker != null ? attacker.name : e.cause == "water" ? null : "enemy ink", attacker != null ? G.teamColors[attacker.team] : hex("#6fd0ff"), PLAYER.respawnTime, attacker, e.cause);
                     G.rig.spectateFrom(attacker != null && attacker.alive ? attacker : null, victim.pos, victim.pos);
                     Haptics.buzz(90);
                 }
-                else if (m.local != null && victim.team == m.local.team) hud?.feed($"{victim.name} was splatted{(attacker != null ? " by " + attacker.name : "")}", G.teamColors[victim.enemyTeam]);
-                else if (attacker != null && m.local != null && attacker.team == m.local.team) hud?.feed($"{attacker.name} splatted {victim.name}", G.teamColors[attacker.team]);
+                else if (m.local != null && victim.team == m.local.team) hud?.feed($"{victim.name} was splatted{(attacker != null ? " by " + attacker.name : "")}", G.teamColors[victim.enemyTeam], "death");
+                else if (attacker != null && m.local != null && attacker.team == m.local.team) hud?.feed($"{attacker.name} splatted {victim.name}", G.teamColors[attacker.team], "ally");
             }));
             unsubs.Add(on("respawn", e =>
             {
                 var actor = e.actor as Actor;
-                if (actor != null && actor.isLocal) { hud?.hideSplatted(); G.rig.follow(actor, true); G.rig.yaw = actor.yaw; G.rig.pitch = -0.12f; }
+                if (actor != null && actor.isLocal)
+                {
+                    hud?.hideSplatted(); G.rig.follow(actor, true); G.rig.yaw = actor.yaw; G.rig.pitch = -0.12f;
+                    // a Super Jump planned on the map while splatted launches now (normal charge + flight)
+                    G.match?.controller?.launchQueuedJump();
+                }
             }));
             // settings.cameraShake scales every shake (ui: Camera shake)
             unsubs.Add(on("shake", e => { if (G.match != null && !G.match.attract) G.rig.addShake(e.amount * G.settings.cameraShake, e.pos == Vector3.zero ? (Vector3?)null : e.pos); }));
             unsubs.Add(on("recoil", e => { if (G.match != null && !G.match.attract) G.rig.recoil(e.amount); }));
             unsubs.Add(on("match:count", e => { hud?.countdown(e.n); G.audio?.play("final_count"); }));
-            unsubs.Add(on("match:oneminute", e => { if (G.match == null || G.match.attract) return; hud?.banner("1 MINUTE LEFT!"); G.audio?.play("one_minute"); playMusic("battle_final"); }));
+            unsubs.Add(on("match:oneminute", e => { if (G.match == null || G.match.attract) return; hud?.banner("one_minute"); G.audio?.play("one_minute"); playMusic("battle_final"); }));
             unsubs.Add(on("match:state", e =>
             {
                 var m = e.match as Match;
@@ -591,13 +602,13 @@ namespace Inkwave
                 if (e.state == "intro") { intro(); G.audio?.play("ready"); }
                 if (e.state == "playing")
                 {
-                    if (!m.practice) { hud?.banner("GO!"); G.audio?.play("go_horn"); }
+                    if (!m.practice) { hud?.banner("go"); G.audio?.play("go_horn"); }
                     playMusic("battle");
                     if (m.local != null) G.rig.follow(m.local, true);
                 }
                 if (e.state == "finish")
                 {
-                    hud?.banner("TIME!");
+                    hud?.banner("timesup");
                     G.audio?.play("times_up");
                     if (musicTrack != "battle_final") playMusic(null, 0.4f);
                     G.rig.overview();
@@ -609,8 +620,7 @@ namespace Inkwave
         // main.js _judge: the drum roll + reveal on the HUD, the fanfare, the results song 2.6 s later, then the results
         void judge(Match m)
         {
-            hud?.showResults(m.result);
-            G.audio?.play("judge_drumroll");
+            if (m.result != null) hud?.judge(m.result.coverage.x, m.result.coverage.y);
             var loc = m.local;
             bool won = loc != null && m.result != null && m.result.winner == loc.team;
             var sum = new MatchSummary { won = won, practice = m.practice, coverage = m.result?.coverage ?? Vector2.zero, map = startMap, time = stageTime };
@@ -625,7 +635,7 @@ namespace Inkwave
         IEnumerator judgeSounds(bool won)
         {
             yield return new WaitForSeconds(3.0f);
-            G.audio?.play("judge_reveal");
+            // (the HUD judge plays the drum roll and the reveal sting)
             G.audio?.play(won ? "victory_fanfare" : "defeat_jingle");
             yield return new WaitForSeconds(2.6f);
             if (G.match != null && G.match.state == "judge") playMusic(won ? "results_win" : "results_lose");
@@ -646,7 +656,7 @@ namespace Inkwave
             G.rig.cinematic(from, to, lookFrom, lookTo, 3.6f);
             G.rig.yaw = team == 0 ? 0 : Mathf.PI; G.rig.pitch = -0.12f;
             G.rig.dioFlip = team == 1;
-            hud?.banner("READY?");
+            hud?.banner("ready");
         }
 
         // ------------------------------------------------------------------ audio wiring (main.js _bindEvents → audio)
@@ -683,7 +693,7 @@ namespace Inkwave
                 else if (victim != null && m.local != null && victim.team == m.local.team) G.audio?.play("ally_splatted", new AudioOpts { volume = 0.5f });
             });
             on("special:ready", e => { if (e.actor is Actor a && a.isLocal && G.match != null && !G.match.attract) G.audio?.play("special_ready"); });
-            on("special:use", e => { if (e.actor is Actor a && a.isLocal && G.match != null && !G.match.attract && Config.SPECIALS.TryGetValue(e.id ?? "", out var sp)) hud?.banner(sp.name.ToUpperInvariant() + "!"); });
+            on("special:use", e => { if (e.actor is Actor a && a.isLocal && G.match != null && !G.match.attract && Config.SPECIALS.TryGetValue(e.id ?? "", out var sp)) hud?.banner("special", sp.name.ToUpperInvariant() + "!"); });
             // footsteps (character animation → 'actor:footstep'): surface-aware, only for actors near the camera
             on("actor:footstep", e =>
             {
@@ -786,7 +796,7 @@ namespace Inkwave
                 screenFx?.update(dt);  // every frame (it holds still while paused)
             }
             // map diorama: held map key during live play (or while waiting to respawn) swoops the view overhead
-            G.rig.setMap(m != null && !m.attract && !m.paused && m.state == "playing" && (m.controller?.mapHeld ?? false));
+            G.rig.setMap(m != null && !m.attract && !m.paused && m.state == "playing" && ((m.controller?.mapHeld ?? false) || smokeMapHold));
             using (Perf.Rig.Auto())
             {
                 G.rig.update(dt, cam.aspect);
