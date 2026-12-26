@@ -120,7 +120,39 @@ namespace Inkwave
 
 
         // hidden in the menus and the attract match (main.js hud.setVisible)
-        public void setVisible(bool v) { if (canvas != null && canvas.enabled != v) canvas.enabled = v; }
+        public void setVisible(bool v)
+        {
+            if (canvas != null && canvas.enabled != v) canvas.enabled = v;
+            if (v) warmGlyphs();
+        }
+
+        // The dynamic font rasterises a glyph the first time it is drawn at a size; when its texture has to grow, every text
+        // on screen is rebuilt (a 10+ ms frame mid-match, e.g. the first banner or kill-feed line). The first time the HUD
+        // shows, put every character it uses into the font texture at each label's real size (canvas scale included).
+        const string WARM = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!?.,:;'\"-+%/()[]#&_·●○▼★";
+        bool warmed;
+        void warmGlyphs()
+        {
+            if (warmed || canvas == null) return;
+            warmed = true;
+            float k = canvas.scaleFactor > 0 ? canvas.scaleFactor : 1;
+            var gen = new TextGenerator(WARM.Length);
+            var done = new System.Collections.Generic.HashSet<(Font, int, FontStyle)>();
+            foreach (var t in GetComponentsInChildren<Text>(true))
+            {
+                if (t.font == null || !done.Add((t.font, t.fontSize, t.fontStyle))) continue;
+                var st = t.GetGenerationSettings(new Vector2(8192, 1024));
+                st.scaleFactor = k; st.resizeTextForBestFit = false; st.richText = false;
+                gen.Populate(WARM, st);
+            }
+            // the kill feed's lines are created later at size 20, bold
+            if (UiSprites.font != null)
+            {
+                var st = new TextGenerationSettings { font = UiSprites.font, fontSize = 20, fontStyle = FontStyle.Bold, scaleFactor = k, color = Color.white,
+                    generationExtents = new Vector2(8192, 1024), horizontalOverflow = HorizontalWrapMode.Overflow, verticalOverflow = VerticalWrapMode.Overflow, pivot = Vector2.zero };
+                gen.Populate(WARM, st);
+            }
+        }
         public void hideResults() { if (resultPanel != null) resultPanel.gameObject.SetActive(false); }
 
         public void banner(string text) { bannerText.text = text; bannerT = 1.6f; }

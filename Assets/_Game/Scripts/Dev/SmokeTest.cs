@@ -7,6 +7,7 @@
 //   -smoketest-map ID      the stage (default tidewater; any baked layout: Resources/Stages/<id>/layout.json)
 //   -smoketest-bloom off   skip the bloom pass on a tier that has it (A/B frame-rate runs)
 //   -smoketest-rotate N    N stage switches (teardown + rebuild, Config.MAPS order, day / dusk flipping) before the match
+//   -smoketest-keep-settings  use the device's saved settings (default: the game's defaults, so runs compare)
 //   -smoketest-fps X       auto | 30 | 60: the frame-rate cap (default 60; auto = Core/FramePacer)
 //   -smoketest-trace       record every graphics pipeline the run creates (no warm-up from Resources/Pso) and save it
 //                          as pso_<map>_<time>.graphicsstate in the output folder (Core/PsoWarmup.cs ships them)
@@ -40,6 +41,7 @@ namespace Inkwave.Dev
             // must not freeze because someone clicked another window)
             Application.runInBackground = true;
             GameMain.autopilot = true;
+            GameMain.defaultSettings = !HasArg("-smoketest-keep-settings");   // the saved settings only on request
             GameMain.matchSeconds = float.TryParse(Arg("-smoketest-seconds"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) ? s : 60;
             GameMain.startWeapon = Arg("-smoketest-weapon");
             GameMain.startSub = Arg("-smoketest-sub");

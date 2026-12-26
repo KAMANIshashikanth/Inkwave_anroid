@@ -49,7 +49,12 @@ namespace Inkwave
         {
             instance = this;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
-            G.settings = Settings.load();
+            // the game runs its own physics (physics.js port): Unity's 3D / 2D engines have nothing to simulate, and no script
+            // uses FixedUpdate — stop stepping them and run the fixed loop rarely
+            UnityEngine.Physics.simulationMode = SimulationMode.Script;
+            Physics2D.simulationMode = SimulationMode2D.Script;
+            Time.fixedDeltaTime = 0.1f;
+            G.settings = defaultSettings ? new Settings() : Settings.load();
             G.profile = Profile.load();
             G.input = new InputState();
             bool touchMode = TouchControls.shouldUseTouch(G.settings);
@@ -107,19 +112,31 @@ namespace Inkwave
 
         // settings.fpsCap: -1 = auto (Core/FramePacer), 0 = match the display (main.js: requestAnimationFrame pacing), else 60 / 30
         public static int forceFps;   // -smoketest-fps auto|30|60 (-1 = auto): overrides the setting in autopilot runs
+        public static bool defaultSettings;   // smoke runs: the default settings, not the phone's saved ones (comparable numbers)
+        int baseFps = 60;
+        // the frame-rate target for this frame: the setting / pacer, and at most 30 on a phone while a menu covers the
+        // game (the attract match behind the title needs no 60 fps; half the frames = half the heat and battery there)
+        void refreshFrameRate()
+        {
+            int want = pacerOn ? pacer.target : baseFps;
+            var m = G.match;
+            if (!autopilot && G.input != null && G.input.touch.active && menus != null && menus.visible && (m == null || m.attract || m.paused || G.mode != "match"))
+                want = Mathf.Min(want, 30);
+            if (Application.targetFrameRate != want) Application.targetFrameRate = want;
+        }
         public readonly FramePacer pacer = new FramePacer();
         bool pacerOn => forceFps < 0 || (forceFps == 0 && !autopilot && G.settings.fpsCap < 0);
         void applyFrameCap()
         {
             if (pacerOn) { Application.targetFrameRate = pacer.target; return; }
-            if (forceFps > 0) { Application.targetFrameRate = forceFps; return; }
+            if (forceFps > 0) { Application.targetFrameRate = baseFps = forceFps; return; }
             int cap = G.settings.fpsCap;
             if (cap <= 0)
             {
                 int hz = Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value);
                 cap = hz >= 30 ? hz : 60;
             }
-            Application.targetFrameRate = autopilot ? 60 : cap;
+            Application.targetFrameRate = baseFps = autopilot ? 60 : cap;
         }
 
         // A setting changed in the menus (key, or null after RESET TO DEFAULTS): apply what can change live; quality, AO,
@@ -147,8 +164,10 @@ namespace Inkwave
             applyEditorPlayPick();
             if (autopilot || directPlay)
             {
-                // smoke runs and the editor's Inkwave ▸ Play pick go straight into a match (no menus)
+                // smoke runs and the editor's Inkwave ▸ Play pick go straight into a match (no menus); the sounds load up front
+                // as behind the menus' loading screen
                 buildStage();
+                if (G.audio is AudioSystem au) au.preload(au.allNames);
                 startMatch();
                 return;
             }
@@ -461,6 +480,7 @@ namespace Inkwave
             });
             G.match = m;
             m.setup();
+            prewarmKitAssets(m);
             wireEvents();
             if (hud == null) hud = HudLite.create();
             hud.setVisible(true);
@@ -471,6 +491,16 @@ namespace Inkwave
         }
 
         public void playAgain() { if (lastSetup != null) startMatch(lastSetup); }
+
+        // the meshes a kit fetches on first use — a sub's prop when first thrown, a special's props when first started — load
+        // here, during the match intro, instead of stalling the frame of that first throw (cached for the session)
+        static readonly string[] SPECIAL_PROPS = { "crab", "jetpack", "kraken", "missile", "speaker" };
+        static void prewarmKitAssets(Match m)
+        {
+            foreach (var a in m.actors) if (!string.IsNullOrEmpty(a.subId)) WeaponModel.getSubDef(a.subId);
+            foreach (var k in SPECIAL_PROPS) SpecialProps.get(k);
+            WeaponModel.getWeaponDef("sp_stamp");
+        }
 
         // pause (touch II button, Android back, app backgrounded): main.js _pause → the pause menu, music ducked, the
         // world's sounds held
@@ -696,8 +726,8 @@ namespace Inkwave
         {
             float raw = Time.unscaledDeltaTime;
             fpsAcc += raw; fpsN++;
-            if (pacerOn && pacer.update(raw, G.mode == "match" && G.match != null && !G.match.attract && !G.match.paused && G.match.state == "playing"))
-                Application.targetFrameRate = pacer.target;
+            if (pacerOn) pacer.update(raw, G.mode == "match" && G.match != null && !G.match.attract && !G.match.paused && G.match.state == "playing");
+            refreshFrameRate();
             if (fpsAcc > 0.5f) { fps = Mathf.Round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
             float dt = Mathf.Min(Time.deltaTime, 1 / 24f);
             G.time += dt;

@@ -2,7 +2,7 @@
 // cannot hold 60 fps flips between 60 and 30 every few frames (judder) while it runs flat out; one that is hot throttles
 // and drops frames at random. So: aim for 60 while the phone is cool and keeping up; when it misses vsync too often,
 // or Android reports it warming (thermal status MODERATE or worse, or the 10 s headroom forecast near the throttle
-// point), settle on a steady 30 — half the work, much less heat and battery — and try 60 again later, waiting longer
+// point; the status only where the headroom is unavailable), settle on a steady 30 — half the work, much less heat and battery — and try 60 again later, waiting longer
 // after each failed try. Thermal readings: Android PowerManager (status API 29+, headroom API 30+); elsewhere only the
 // missed frames count.
 using UnityEngine;
@@ -79,8 +79,11 @@ namespace Inkwave
             frames = slow = 0;
             int st = lastStatus = Thermal.status();
             float hr = lastHeadroom = Thermal.headroom(10);
-            bool hot = st >= 2 || hr >= 0.85f;
-            bool cool = st <= 1 && (float.IsNaN(hr) || hr < 0.7f);
+            // the headroom forecast reads the live sensors; the status can be stale on some phones (an OPPO kept SEVERE long
+            // after its skin had cooled to 45 °C), so it decides only where there is no headroom (Android 10)
+            bool hasHr = !float.IsNaN(hr);
+            bool hot = hasHr ? hr >= 0.85f : st >= 2;
+            bool cool = hasHr ? hr < 0.7f : st <= 1;
             if (target == 60)
             {
                 if (hot || miss > MISS)

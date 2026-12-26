@@ -46,8 +46,10 @@ for spec in "$@"; do
   adb -s $D pull $F/summary.txt "$OUT/$name/" > /dev/null 2>&1
   adb -s $D pull $F/perf.txt "$OUT/$name/" > /dev/null 2>&1
   adb -s $D pull $F/bench.txt "$OUT/$name/" > /dev/null 2>&1
+  hot=$(adb -s $D shell dumpsys thermalservice | grep -A7 'Current temperatures from HAL' | grep -E 'CPU|SKIN|BATTERY' | sed -E 's/.*mValue=([0-9]+)[^,]*, mType=[0-9]+, mName=([A-Z]+).*/\2 \1C/' | tr '\n' ' ')
   echo "battery ${temp} (x0.1 C), thermal status ${therm} before the run" >> "$OUT/$name/summary.txt"
-  echo "$name $verdict | $(grep -h '^perf frames' "$OUT/$name/perf.txt" 2>/dev/null | cut -c1-140) | $(grep -h '^perf timing' "$OUT/$name/perf.txt" 2>/dev/null) | batt ${temp} therm ${therm}"
+  echo "after the run: $hot" >> "$OUT/$name/summary.txt"
+  echo "$name $verdict | $(grep -h '^perf frames' "$OUT/$name/perf.txt" 2>/dev/null | cut -c1-140) | $(grep -h '^perf timing' "$OUT/$name/perf.txt" 2>/dev/null) | batt ${temp} therm ${therm} | after: $hot"
 done
 adb -s $D shell am force-stop $P
 adb -s $D shell svc power stayon false
