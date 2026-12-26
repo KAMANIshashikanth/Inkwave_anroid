@@ -167,6 +167,7 @@ namespace Inkwave.Dev
             float next = shotEvery; int k = 3;
             bool bench = perf && HasArg("-smoketest-bench"); float playT0 = Time.unscaledTime;
             bool census = HasArg("-smoketest-census");
+            string hide = Arg("-smoketest-hide"); float hideT = 0;   // A/B: which part of the frame costs the GPU
             bool mapHold = HasArg("-smoketest-maphold"); int mh = 0;
             while (m.state == "playing")
             {
@@ -174,6 +175,7 @@ namespace Inkwave.Dev
                 fpsSum += fps; fpsN++; fpsMin = Mathf.Min(fpsMin, fps);
                 if (bench && Time.unscaledTime - playT0 > 15) { bench = false; yield return Bench(); }
                 if (census && Time.unscaledTime - playT0 > 12) { census = false; TriCensus(); }
+                if (hide != null && Time.unscaledTime >= hideT) { hideT = Time.unscaledTime + 1; Hide(hide); }
                 if (perf) { perfRec.Sample(); yield return null; continue; }
                 if (m.duration - m.time >= next) { next += shotEvery; yield return Shot($"{k++:00}_play"); }
                 if (mapHold && G.local != null && ((mh == 0 && m.duration - m.time > 20 && G.local.alive) || (mh == 1 && !G.local.alive && G.local.respawnTimer > 1.5f)))
@@ -230,6 +232,20 @@ namespace Inkwave.Dev
 
         // -smoketest-census: the triangles of every renderer drawn this frame (any camera), by object group — where the
         // vertex work goes (the phone is vertex-bound at its render scale)
+        // -smoketest-hide props,env,kids,level,boss,ui,fx: switch those renderers off (re-applied every second)
+        void Hide(string what)
+        {
+            var set = new System.Collections.Generic.HashSet<string>(what.Split(','));
+            foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                var sh = r.sharedMaterial != null ? r.sharedMaterial.shader.name : "";
+                bool off = (set.Contains("props") && sh == "Inkwave/Prop") || (set.Contains("env") && sh.StartsWith("Inkwave/Env")) || (set.Contains("kids") && sh.StartsWith("Inkwave/Kid"))
+                    || (set.Contains("level") && sh == "Inkwave/Level") || (set.Contains("boss") && sh.StartsWith("Inkwave/Boss")) || (set.Contains("fx") && sh.StartsWith("Inkwave/Fx"));
+                if (off && r.enabled) r.enabled = false;
+            }
+            if (set.Contains("ui") && G.hud != null) foreach (var c in G.hud.GetComponentsInChildren<Canvas>(true)) c.enabled = false;
+        }
+
         void TriCensus()
         {
             var by = new System.Collections.Generic.Dictionary<string, (long tris, int n)>();
