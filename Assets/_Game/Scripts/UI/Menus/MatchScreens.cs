@@ -20,6 +20,7 @@ namespace Inkwave
     {
         public bool won, practice;
         public Vector2 coverage;
+        public string mode = "turf", reason; public int[] counts; public float[] penalty;   // Zone Control: the final counts
         public string map, time;
         public Profile.XpGain xp;
         public readonly System.Collections.Generic.List<PlayerLine> players = new System.Collections.Generic.List<PlayerLine>();
@@ -288,6 +289,13 @@ namespace Inkwave
             barA.color = A; barA.transform.parent.GetComponent<Image>().color = G.teamColors[1];
             barA.rectTransform.anchorMax = new Vector2(a / sum, 1);
             pctA.text = $"{a * 100:0.0}%"; pctB.text = $"{b * 100:0.0}%";
+            if (data.mode == "zones" && data.counts != null)
+            {
+                // Zone Control: the count each team had left (the lower count won); the bar shares the progress to 0
+                float pa = 100 - data.counts[0], pb = 100 - data.counts[1], ps = Mathf.Max(1, pa + pb);
+                barA.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(pa / ps), 1);
+                pctA.text = $"COUNT {data.counts[0]}"; pctB.text = $"COUNT {data.counts[1]}";
+            }
             pctA.color = UiTheme.ink(A); pctB.color = UiTheme.ink(G.teamColors[1]);
             // dark text on a light team colour: a light outline (a dark one turned the number into a blob)
             foreach (var tx in new[] { pctA, pctB }) foreach (var sh in tx.GetComponents<Shadow>()) sh.effectColor = tx.color == UiTheme.K ? new Color(1, 1, 1, 0.55f) : UiTheme.K;

@@ -170,7 +170,7 @@ namespace Inkwave
             {
                 ("turf", "TURF WAR", "drop", "4 v 4 against bots. Ink the most ground before the clock runs out.", true),
                 ("practice", "PRACTICE", "target", "Solo on an empty stage — no clock, no rivals. Try any loadout.", true),
-                ("zones", "ZONE CONTROL", "flag", "Hold the live zone to count down from 100 — first to 0 wins.", false),
+                ("zones", "ZONE CONTROL", "flag", "Hold the live zone to count down from 100 — first to 0 wins.", true),
             };
             float x = 48;
             foreach (var m in modes)

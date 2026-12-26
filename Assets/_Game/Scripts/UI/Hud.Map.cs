@@ -113,6 +113,7 @@ namespace Inkwave
         bool L_mapShow, L_strike; int L_mapExp = -1;
         void updMap(Match m, Actor a, float dt)
         {
+            updZones(m);   // (Hud.Zones.cs: the counters + the objective chip)
             if (minimap == null || a == null) { if (mapRt.gameObject.activeSelf) mapRt.gameObject.SetActive(false); updDiorama(m, a, dt); return; }
             var sp = a.specialActive;
             bool strikeAim = sp != null && sp.id == "strike" && sp.data is Strike.State st && st.aiming;
@@ -181,6 +182,7 @@ namespace Inkwave
                 L.ring(p.x, p.y, r, 3 * bw / 300, K); L.ring(p.x, p.y, r, 1.6f * bw / 300, Color.white);
                 L.disc(p.x, p.y, r * 0.45f + 1.2f, K); L.disc(p.x, p.y, r * 0.45f, c);
             }
+            drawMapZones(L, bw, bh, t);   // Zone Control: the zone outlines
             // transient effects
             for (int i = mapFx.Count - 1; i >= 0; i--)
             {
@@ -386,11 +388,5 @@ namespace Inkwave
             }
         }
 
-        // ---------------------------------------------------------------------------------------------- zones (Task 16)
-        void buildZoneCounters() { }
-        void layoutZoneCounters(float tw, float th, float yTop) { }
-        void bindZones() { bindMapFx(); }
-        void startZonesHud(Match m) { zonesKO = -1; }
-        float zonesKO = -1;
     }
 }

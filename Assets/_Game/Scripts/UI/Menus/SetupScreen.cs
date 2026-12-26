@@ -8,7 +8,7 @@ namespace Inkwave
 {
     public class SetupScreen : MenuScreen
     {
-        public static string mode = "turf";   // "turf" | "practice" (set by the mode screen)
+        public static string mode = "turf";   // "turf" | "practice" | "zones" (set by the mode screen)
         public override string scrim => "dim";
         public override string parent => "mode";
         int mapIdx;
@@ -154,16 +154,16 @@ namespace Inkwave
             stageName.text = md.name;
             stageBlurb.text = md.blurb;
             bool practice = mode == "practice";
-            string modeName = practice ? "Practice" : "Turf War";
-            string len = practice ? "NO CLOCK" : durLabel(nearestDuration(G.settings.matchLength));
+            string modeName = practice ? "Practice" : mode == "zones" ? "Zone Control" : "Turf War";
+            string len = practice ? "NO CLOCK" : mode == "zones" ? "5 MIN + OVERTIME" : durLabel(nearestDuration(G.settings.matchLength));
             startSub.text = $"{modeName} · {md.name} · {time.ToUpperInvariant()} · {len}";
         }
 
         public override void onShow()
         {
             bool practice = mode == "practice";
-            headerTitle.text = practice ? "PRACTICE" : "TURF WAR";
-            headerSub.text = practice ? "Pick a stage · solo, no clock, no rivals" : "Pick a stage and the time of day · 4 v 4 against bots";
+            headerTitle.text = practice ? "PRACTICE" : mode == "zones" ? "ZONE CONTROL" : "TURF WAR";
+            headerSub.text = practice ? "Pick a stage · solo, no clock, no rivals" : mode == "zones" ? "Hold the live zone to count down from 100 · 4 v 4 against bots" : "Pick a stage and the time of day · 4 v 4 against bots";
             optsPanel.gameObject.SetActive(!practice);
             int i = System.Array.FindIndex(Config.MAPS, m => m.id == G.profile.lastMap);
             time = G.profile.lastTime;

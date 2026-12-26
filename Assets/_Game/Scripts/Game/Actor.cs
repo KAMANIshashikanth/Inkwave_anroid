@@ -33,7 +33,7 @@ namespace Inkwave
 
     public class Status { public float track, poison, reveal, shield; public int trackTeam = -1, revealTeam = -1; }
 
-    public class Stats { public float turf; public int splats, deaths, specials; }
+    public class Stats { public float turf, zoneTurf; public int splats, deaths, specials; }
 
     public class SpecialState
     {

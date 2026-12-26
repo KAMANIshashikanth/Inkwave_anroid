@@ -54,6 +54,7 @@ namespace Inkwave.Dev
             GameMain.startSub = Arg("-smoketest-sub");
             GameMain.startSpecial = Arg("-smoketest-special");
             if (Arg("-smoketest-time") == "dusk") GameMain.stageTime = "dusk";
+            if (Arg("-smoketest-mode") == "zones") GameMain.stageMode = "zones";   // Zone Control (the stage's zones variant)
             if (Arg("-smoketest-map") is string map) GameMain.startMap = map;
             if (Arg("-smoketest-bloom") == "off") GameMain.noBloom = true;
             if (Arg("-smoketest-fx") == "off") GameMain.noFx = true;
@@ -117,7 +118,7 @@ namespace Inkwave.Dev
             // sub weapons: every use / landing / cloud / destroyed device, by kind (local player's own counted apart)
             var subN = new System.Collections.Generic.SortedDictionary<string, int>();
             void count(string k) { subN.TryGetValue(k, out int n); subN[k] = n + 1; }
-            foreach (var ev in new[] { "sub:use", "sub:land", "sub:cloud", "sub:arm", "sub:destroyed", "actor:tracked", "actor:poisoned", "sub:cantuse" })
+            foreach (var ev in new[] { "sub:use", "sub:land", "sub:cloud", "sub:arm", "sub:destroyed", "actor:tracked", "actor:poisoned", "sub:cantuse", "zones:control", "zones:zone", "zones:active", "zones:penalty", "zones:overtime" })
                 Inkwave.Ctx.on(ev, e => { count(ev + " " + (e.kind ?? "-")); if (e.actor == (object)G.local && ev == "sub:use") count("local " + e.kind); });
             // a few frames of the local player's own shots in flight (projectile / beam visuals)
             float lastFireShot = -99, firedAt = -1;
@@ -176,6 +177,7 @@ namespace Inkwave.Dev
             yield return Shot($"{k:00}_results");
             var cov = m.result.coverage;
             Log($"result: alpha {cov.x * 100:0.0}% bravo {cov.y * 100:0.0}% winner {(m.result.winner == 0 ? "alpha" : "bravo")}");
+            if (m.zones != null) { var Z = m.zones; Log($"zones: counts {Mathf.CeilToInt(Z.count[0])} / {Mathf.CeilToInt(Z.count[1])} penalty {Z.penalty[0]:0} / {Z.penalty[1]:0} winner {Z.winner} reason {Z.reason} overtime {Z.overtime} penalties {Z.log.Count} zones {Z.zones.Count} cells {string.Join(",", Z.zones.ConvertAll(z => z.cells.Length))}{(Z.placeholder ? " PLACEHOLDER" : "")}"); }
             foreach (var a in m.actors) Log($"  {a.name,-10} team {a.team} {a.weaponId,-8} {a.subId,-9} {a.specialId,-12} turf {a.stats.turf,6:0} splats {a.stats.splats} deaths {a.stats.deaths} specials {a.stats.specials}");
             { var B = Brolly.STATS; if (B.blasts > 0) Log($"brolly: blasts {B.blasts} opens {B.opens} blocked {B.blocked} ({B.blockedDmg:0} dmg) launches {B.launches} breaks {B.breaks} guarded {B.guarded}"); }
             foreach (var kv in subN) Log($"{(kv.Key.StartsWith("special") || kv.Key.StartsWith("local special") ? "specials" : "subs")}: {kv.Key} x{kv.Value}");

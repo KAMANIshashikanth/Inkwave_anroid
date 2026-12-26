@@ -42,6 +42,7 @@ namespace Inkwave
         public static bool randomRoster;    // -smoketest-roster random: every bot gets a random weapon / sub / special
         public static int rosterSeed;       // the roster's RNG seed (logged in summary.txt so a run can be replayed)
         public static string startSpecial;  // the local player's special (-smoketest-special; default: the weapon's own)
+        public static string stageMode = "turf";   // the layout variant built: 'turf' | 'zones' (Zone Control)
         public static string stageTime = "day";   // 'day' | 'dusk' (MAPS[].times → the environment theme; -smoketest-time)
         public static string startMap = "tidewater";   // the stage (Config.MAPS id; -smoketest-map, else the stage select)
         public static bool menuWalk;        // -menuwalk (Dev/MenuWalk.cs): boot into the menus even in a batch run
@@ -267,16 +268,18 @@ namespace Inkwave
         void buildStage()
         {
             // the stage layout baked from the JS (Tools/bake/layouts.mjs → World/LayoutData.cs), Turf War pieces
-            var layout = LayoutData.load(startMap);
-            if (layout == null) { Debug.LogError($"[inkwave] stage {startMap} has no baked layout — falling back to tidewater"); startMap = "tidewater"; layout = LayoutData.load(startMap); }
+            // (Zone Control builds the stage's zones variant: variants.js onlyIn / notIn pieces, its own colliders + lightmap)
+            var layout = LayoutData.load(startMap, stageMode);
+            if (layout == null) { Debug.LogError($"[inkwave] stage {startMap} has no baked layout — falling back to tidewater"); startMap = "tidewater"; layout = LayoutData.load(startMap, stageMode); }
             // the set dressing's solid props join the level (physics, nav, paint, the lightmap layout), as in main.js
-            var level = new Level(layout, StageColliders.load(layout.id));
+            var level = new Level(layout, StageColliders.load(layout.id, stageMode));
             G.level = level;
             G.physics = new Physics(level);
             var q = G.quality;
             G.paint = new PaintSystem(level, Mathf.Max(512, q.paintAtlas), q.paintAtlas >= 4096 ? 30 : 18);
             bool texlib = Texlib.bind(q, G.input.touch.active);
-            levelView = new LevelView(level, G.paint, q.id != "low", layout.id, texlib, q.id == "low");
+            string lmKey = stageMode == "zones" && Resources.Load<TextAsset>("Lightmaps/" + layout.id + ".zones") != null ? layout.id + ".zones" : layout.id;
+            levelView = new LevelView(level, G.paint, q.id != "low", lmKey, texlib, q.id == "low");
             G.nav = new NavGraph(level, G.physics);
             setPalette(pickPalette());
             G.projectiles = new Projectiles();
@@ -369,6 +372,7 @@ namespace Inkwave
 
         void clearWorld()
         {
+            ZoneMarks.clear();
             G.match?.dispose(); G.match = null;
             G.paint.clear();
             G.projectiles.clear();
@@ -442,7 +446,7 @@ namespace Inkwave
                     buildStage();
                 }
             }
-            beginMatch(new MatchSetup { mode = "turf", map = startMap, time = stageTime, difficulty = G.settings.difficulty, duration = matchSeconds > 0 ? matchSeconds : G.settings.matchLength },
+            beginMatch(new MatchSetup { mode = stageMode, map = startMap, time = stageTime, difficulty = G.settings.difficulty, duration = matchSeconds > 0 ? matchSeconds : G.settings.matchLength },
                 startWeapon != null && Config.WEAPONS.ContainsKey(startWeapon) ? startWeapon : "shooter", startSub, startSpecial);
         }
 
@@ -462,9 +466,10 @@ namespace Inkwave
             (G.audio as AudioSystem)?.stopAll(0.2f);
             G.music?.unduck();
             yield return null; yield return null;
-            if (!stageBuilt || s.map != startMap || s.time != stageTime)
+            string wantMode = s.mode == "zones" && !s.practice ? "zones" : "turf";
+            if (!stageBuilt || s.map != startMap || s.time != stageTime || wantMode != stageMode)
             {
-                startMap = s.map; stageTime = s.time;
+                startMap = s.map; stageTime = s.time; stageMode = wantMode;
                 if (stageBuilt) { teardownStage(); yield return null; }
                 menus?.setLoading(0.3f, "BUILDING THE STAGE…");
                 yield return null;
@@ -485,7 +490,9 @@ namespace Inkwave
             resultsT = -1;
             var m = new Match(new MatchOpts
             {
-                duration = s.practice ? 99999 : autopilot ? s.duration : Mathf.Min(MATCH.maxDuration, s.duration > 0 ? s.duration : MATCH.defaultDuration),
+                // (Zone Control runs its own 5 minutes + overtime; smoke runs keep their -smoketest-seconds)
+                duration = s.practice ? 99999 : autopilot ? s.duration : s.mode == "zones" ? ZONES.duration : Mathf.Min(MATCH.maxDuration, s.duration > 0 ? s.duration : MATCH.defaultDuration),
+                mode = s.practice ? "turf" : s.mode == "zones" ? "zones" : "turf",
                 difficulty = s.difficulty ?? G.settings.difficulty,
                 playerName = autopilot ? "You" : G.profile.name,
                 autopilot = autopilot,
@@ -497,6 +504,7 @@ namespace Inkwave
             });
             G.match = m;
             m.setup();
+            ZoneMarks.build(m.zones);   // Zone Control: the zones' outlines on the floor (none in Turf War)
             prewarmKitAssets(m);
             wireEvents();
             if (hud == null) hud = Hud.create();
@@ -623,13 +631,17 @@ namespace Inkwave
         // main.js _judge: the drum roll + reveal on the HUD, the fanfare, the results song 2.6 s later, then the results
         void judge(Match m)
         {
-            if (m.result != null) hud?.judge(m.result.coverage.x, m.result.coverage.y);
+            if (m.result != null && m.result.mode == "zones") hud?.judgeZones(m.result.counts, m.result.penalty, m.result.winner, m.result.reason, m.result.overtime);
+            else if (m.result != null) hud?.judge(m.result.coverage.x, m.result.coverage.y);
             var loc = m.local;
             bool won = loc != null && m.result != null && m.result.winner == loc.team;
-            var sum = new MatchSummary { won = won, practice = m.practice, coverage = m.result?.coverage ?? Vector2.zero, map = startMap, time = stageTime };
+            var sum = new MatchSummary { won = won, practice = m.practice, coverage = m.result?.coverage ?? Vector2.zero, map = startMap, time = stageTime, mode = m.mode, reason = m.result?.reason, counts = m.result?.counts, penalty = m.result?.penalty };
             foreach (var a in m.actors)
                 sum.players.Add(new MatchSummary.PlayerLine { name = a.name, weapon = a.weapon.id, team = a.team, turf = a.stats.turf, splats = a.stats.splats, deaths = a.stats.deaths, local = a.isLocal, style = (a.character as Character)?.style?.Clone() });
-            if (loc != null && !autopilot) sum.xp = G.profile.award(won, loc.stats.turf, loc.stats.splats);
+            // Zone Control XP (PROGRESSION.zones): turf counts for less, ink laid on the live zone counts extra, a knockout win pays a flat bonus
+            if (loc != null && !autopilot) sum.xp = m.mode == "zones"
+                ? G.profile.award(won, loc.stats.turf * PROGRESSION.zonesTurfScale + loc.stats.zoneTurf * PROGRESSION.zonesXpPerZoneTurfPoint, loc.stats.splats, won && m.result?.reason == "knockout" ? Mathf.RoundToInt(PROGRESSION.zonesXpKnockout) : 0)
+                : G.profile.award(won, loc.stats.turf, loc.stats.splats);
             ResultsScreen.data = sum;
             StartCoroutine(judgeSounds(won));
             resultsT = autopilot ? -1 : 5.2f;
@@ -823,6 +835,7 @@ namespace Inkwave
             if (m == null || !m.paused) swimWake?.update(dt, G.camPos);   // swimmers' wakes in the ink surface (main.js)
             using (Perf.Hud.Auto()) if (G.mode == "match" && m != null && !m.attract) hud?.update(dt, m, fps);
             using (Perf.Ambience.Auto()) updateAmbience(dt);
+            ZoneMarks.update();
             if ((Time.frameCount & 63) == 0) PsoWarmup.poll();
             inp.endFrame();
         }

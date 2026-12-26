@@ -61,7 +61,7 @@ it must not be committed.
 | M4 | All 7 stages, props, environment, textures | **in progress**: all 7 stages dressed day + dusk (Task 8 done), stages rotate between matches; left: Task 9 size budget + the phone gate (§5) |
 | M5 | FX + procedural audio | **done except the phone checks**: audio (Task 11), FX (Task 10: fx.js, fxHooks.js, screenfx.js, swimWake.js); the phone listen / look left |
 | M6 | UI: fonts/icons, full HUD, minimap, menus, showcase | **in progress**: UI foundation (Task 12), menus and flow (Task 14), full HUD + minimap + diorama (Task 13) done; showcase (15), locker, results medals and the phone touch check left |
-| M7 | Zone Control (+ optional Boss) | not started (Tasks 16–17) |
+| M7 | Zone Control (+ optional Boss) | **in progress**: Zone Control first pass (Task 16, web-parity branch); Boss not started (ask first) |
 | M8 | Mobile polish, release | not started (Task 19) + the optimisation pass (§7) |
 
 ## 4. Completed tasks (end to end)
@@ -116,7 +116,7 @@ game rotates stage × time (`GameMain.startMatch`, temporary until the menus) wi
 
 ## 6. Remaining tasks (8 → 19), in order
 
-**Web-parity count (2026-12-26, user request): 33 pending at the start** = 30 web features + Boss Battle (optional) + 2 release items (phone fps regression, release build). Groups: A HUD/map 15 (Task 13 — done), B menus 2 (locker, results medals), C showcase 3 (Task 15), D Zone Control 5 (Task 16), E character polish 5 (Task 18), F Boss 1 (Task 17, ask first), G release 2 (fps regression, Task 19). Excluded by earlier decisions: Online / lobby / Cargo stage, news pop-ups, retired weapons, desktop-only settings.
+**Web-parity count (2026-12-26, user request): 33 pending at the start** = 30 web features + Boss Battle (optional) + 2 release items (phone fps regression, release build). Status: A done; B done (medals, locker); C done (showcase); D first pass (rules, flood, bots, HUD, marks — zones dressing export + bot tuning + 6-stage smokes left); E, F, G open. Groups: A HUD/map 15 (Task 13 — done), B menus 2 (locker, results medals), C showcase 3 (Task 15), D Zone Control 5 (Task 16), E character polish 5 (Task 18), F Boss 1 (Task 17, ask first), G release 2 (fps regression, Task 19). Excluded by earlier decisions: Online / lobby / Cargo stage, news pop-ups, retired weapons, desktop-only settings.
 
 The full instructions are in the plan; this is the condensed to-do list.
 
@@ -139,9 +139,8 @@ The full instructions are in the plan; this is the condensed to-do list.
     credits (MIT + "Original game: INKWAVE by Jayden Davis") and pause on app backgrounding;
   - remove the day/dusk rotation;
   - add `Dev/MenuWalk.cs`.
-- **Task 15 — Showcase:** the loadout pedestal and the results podium (showcase.js); M6 phone gate.
-- **Task 16 — Zone Control (M7):** zones.js, zones-data, zone marks, the bots' zone layer, the HUD; smoke on the 5
-  zone stages.
+- **Task 15 — Showcase:** DONE (pedestal, podium, locker) except the M6 phone gate.
+- **Task 16 — Zone Control (M7):** first pass DONE (PORT_LOG); left: zones stage-dressing export (terraces chapel etc.), bot capture tuning, smokes on the other 6 stages, phone check.
 - **Task 17 — Boss mode:** optional. **Ask the user first.**
 - **Task 18 — Character material polish:** cloth graphics, parallax iris, gummy hair, tank gauge; the lid and mouth
   rigs baked as blend shapes.

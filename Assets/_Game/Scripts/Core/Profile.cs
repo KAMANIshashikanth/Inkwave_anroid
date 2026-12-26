@@ -48,10 +48,10 @@ namespace Inkwave
         public class XpGain { public int before, gained, levelBefore, levelAfter; public float turf; public int splats; public bool won; }
 
         // a finished match: XP (PROGRESSION), level-ups, wins / played
-        public XpGain award(bool won, float turfPoints, int splats)
+        public XpGain award(bool won, float turfPoints, int splats, int bonus = 0)
         {
             var g = new XpGain { before = xp, levelBefore = level, turf = turfPoints, splats = splats, won = won };
-            g.gained = Mathf.RoundToInt((won ? PROGRESSION.xpWin : PROGRESSION.xpLose) + turfPoints * PROGRESSION.xpPerTurfPoint + splats * PROGRESSION.xpPerSplat);
+            g.gained = Mathf.RoundToInt((won ? PROGRESSION.xpWin : PROGRESSION.xpLose) + turfPoints * PROGRESSION.xpPerTurfPoint + splats * PROGRESSION.xpPerSplat) + bonus;
             xp += g.gained;
             while (xp >= xpToNext) { xp -= xpToNext; level++; }
             g.levelAfter = level;

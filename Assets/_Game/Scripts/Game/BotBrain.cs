@@ -20,7 +20,7 @@ namespace Inkwave
         public static NavGraph nav;
     }
 
-    public class BotBrain
+    public partial class BotBrain
     {
         // weapon families the brain treats alike: close-range pushers, and charge-then-release weapons
         public static readonly HashSet<string> MELEE = new HashSet<string> { "roller", "brush" };
@@ -120,7 +120,9 @@ namespace Inkwave
                 // just respawned: face the way the body faces, then sometimes super jump to the teammate furthest up the field
                 _wasDead = false;
                 aimYaw = a.yaw; aimPitch = 0; aimYawV = 0; aimPitchV = 0;
-                if (random() < 0.5f)
+                if (G.match?.zones != null) zoneSync();
+                if (G.match?.zones != null) zoneJump();   // Zone Control: back to the objective (BotBrain.Zones.cs)
+                else if (random() < 0.5f)
                 {
                     var enemyPad = G.level.spawnPads[1 - a.team];
                     Actor best = null; float bd = float.PositiveInfinity;
@@ -143,6 +145,7 @@ namespace Inkwave
             }
             if (a.superJumpState != null) { idle(); return; }
             if (G.match == null || !G.match.playing()) { idle(); return; }
+            if (G.match.zones != null) zoneSync();
             think -= dt; jumpCd -= dt; bombCd -= dt; strafeT -= dt; paintPause -= dt; dodgeCd -= dt;
             acqT += dt; t += dt;
 
@@ -1263,6 +1266,7 @@ namespace Inkwave
 
         void pickPaintGoal()
         {
+            if (G.match?.zones != null && zonePaintGoal()) return;   // Zone Control: the objective first
             var nav = G.nav;
             int best = -1; float bs = float.NegativeInfinity;
             var enemyPad = G.level.spawnPads[1 - a.team];

@@ -1,5 +1,5 @@
 // Port of src/game/match.js — turf-war rules, lifecycle (intro → countdown → play → time's up → judge → results),
-// team setup. (Zone Control, Boss Battle and the online roster arrive with M7 / not ported.)
+// team setup; Zone Control (mode "zones": Game/Zones.cs). (Boss Battle and the online roster: not ported.)
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,7 +22,7 @@ namespace Inkwave
         public CameraRig rig;
     }
 
-    public class MatchResult { public Vector2 coverage; public int winner; }
+    public class MatchResult { public Vector2 coverage; public int winner; public string mode = "turf", reason; public int[] counts; public float[] penalty; public bool overtime; }
 
     public class Match
     {
@@ -37,6 +37,7 @@ namespace Inkwave
         public Actor local;
         public MatchResult result;
         public bool paused;
+        public ZoneControl zones;   // Zone Control (mode "zones")
         bool lastMinuteFired;
         int lastCount = 99;
         public readonly List<(float t, Actor victim, Actor attacker, string cause)> events = new List<(float, Actor, Actor, string)>();
@@ -47,8 +48,8 @@ namespace Inkwave
             this.opts = opts;
             attract = opts.attract;
             practice = opts.practice;   // solo on an empty stage: no enemies, no teammates, no clock
-            mode = "turf";
-            duration = opts.duration > 0 ? opts.duration : MATCH.defaultDuration;
+            mode = attract || practice ? "turf" : opts.mode == "zones" ? "zones" : "turf";
+            duration = opts.duration > 0 ? opts.duration : mode == "zones" ? ZONES.duration : MATCH.defaultDuration;
             time = duration;
         }
 
@@ -114,7 +115,20 @@ namespace Inkwave
                 if (a.bot != null) { a.bot.aimYaw = a.yaw; a.bot.aimPitch = 0; }
             }
             unsubs = new List<Action> { on("splatted", onSplatted) };
+            if (mode == "zones") { zones = new ZoneControl(this); unsubs.Add(on("turf", zoneTurf)); }
         }
+
+        // Zone Control: ink laid while standing on (or aiming into) the live zone counts as objective play (results / XP)
+        void zoneTurf(Ev e)
+        {
+            var Z = zones;
+            if (Z == null || state != "playing" || !(e.actor is Actor a) || !(e.area > 0)) return;
+            bool on(Vector3 p) { foreach (var z in Z.active.zones) if (ZoneControl.inZone(z.def, p)) return true; return false; }
+            if (on(a.pos) || on(a.aimPoint)) a.stats.zoneTurf += e.area;
+        }
+
+        // Zone Control decided the match (knockout / overtime result): straight to time's up
+        public void endZones(int winner, string reason) { if (state == "playing") { time = Mathf.Max(0, time); setState("finish"); } }
 
         public void start() => setState(attract || practice ? "playing" : "intro");
 
@@ -146,6 +160,12 @@ namespace Inkwave
                 case "playing":
                     {
                         if (practice) break;   // practice never runs out
+                        if (zones != null)
+                        {
+                            zones.update(dt);
+                            if (state != "playing") break;   // knockout / overtime decided it
+                            if (zones.overtime) break;       // the clock stays at 0 through overtime
+                        }
                         time -= dt;
                         if (!attract)
                         {
@@ -153,7 +173,8 @@ namespace Inkwave
                             int c = Mathf.CeilToInt(time);
                             if (time <= MATCH.finalCountdown && c != lastCount && c > 0) { lastCount = c; emit("match:count", new Ev { n = c }); }
                         }
-                        if (time <= 0) { time = 0; if (state == "playing") setState("finish"); }
+                        // Zone Control may go to overtime instead
+                        if (time <= 0) { time = 0; if (zones == null || zones.timeUp()) { if (state == "playing") setState("finish"); } }
                         break;
                     }
                 case "finish":
@@ -203,6 +224,12 @@ namespace Inkwave
             var cov = G.paint.coverage();
             int win = cov.x == cov.y ? (random() < 0.5f ? 0 : 1) : cov.x > cov.y ? 0 : 1;
             result = new MatchResult { coverage = cov, winner = win };
+            if (zones != null)
+            {
+                var Z = zones;
+                result.mode = "zones"; result.winner = Z.winner ?? (random() < 0.5f ? 0 : 1); result.reason = Z.reason;
+                result.counts = new[] { Mathf.CeilToInt(Z.count[0]), Mathf.CeilToInt(Z.count[1]) }; result.penalty = new[] { Z.penalty[0], Z.penalty[1] }; result.overtime = Z.overtime;
+            }
             setState("judge");
         }
     }
